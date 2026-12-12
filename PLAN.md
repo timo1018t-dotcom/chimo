@@ -1,55 +1,38 @@
 # Stock Assist 開発計画 (PLAN.md)
 
-最終更新: 2026-12-02 / 凡例: [ ] 未着手 / [~] 進行中 / [x] 完了(検証済み) / [!] ブロック中
+最終更新: 2026-12-02 / 凡例: [x] 完了(自動テストで確認) / [~] 一部 / [ ] 未着手 / [!] 実機・外部サービス・許諾が必要(未確認)
+再開時は先に `RESUME.md` を読む。`n**ここからの進め方(noteで販売できる状態まで)は `docs/NEXT_STEPS.md`(STEP 1〜12)。**
 
-## 環境状況 (2026-12-02 確認)
-- Windows 11 / PowerShell 5.1
-- Node.js: **未インストール** / npm: **未インストール** / Git: **未インストール**
-- winget: 利用可 / Python: WindowsApps のスタブのみ(未確認)
-- Chrome: インストール済 (C:\Program Files\Google\Chrome\Application\chrome.exe)
-- 空き容量: 約 164GB
-- macOS 環境: なし → Mac 実機での動作は**未検証**になる
+## 方針
+- PC版(Chrome拡張)とモバイル版(.user.js)の両方を作る。**優先は iPhone → Android**。共通ロジックは `src/core` / `src/adapters`。
+- Mellojoy の利用規約はクロール/スクレイピングを禁止し、自動化の許諾が無い → **本番では自動監視・自動カート・自動チェックアウトは無効**。通知・カウントダウン・表示補助のみ。自動フローは内蔵の模擬ストアのみ。
+- 決済確定は常にユーザー。CAPTCHA・順番待ち・数量制限・アクセス制限は回避しない。
+- ライセンス認証(1ライセンス=1インストール)を追加。クライアントは改変され得るため、完全なコピー防止は目標にしない(正直に報告する)。
+- 実機未確認の機能は「確認済み」と書かない。
 
-## ブロッカー
-- [!] Node.js LTS / Git の導入にはダウンロードが必要。ユーザー承認待ち。
-  承認が出るまでは、ダウンロードを伴わない作業(文書・設計・ソース記述)を進める。
+## 状況
+### モバイル版 (.user.js)
+- [x] STEP 0 技術調査 → `docs/RESEARCH.md`(note規約・Android・iOS Safari の多くは**未確認**と明記)
+- [x] STEP 1 PoC(パネル・カウントダウン・保存・音)— **iPhone実機で確認済みなのは「パネルの表示」のみ**
+- [x] STEP 2 ビルド(単一 .user.js、開発用/販売用、難読化)
+- [x] STEP 3 模擬ストア(アプリ内。iframe + 仮想ホスト。9シナリオ)
+- [x] STEP 4〜6 共通ロジック・モバイルUI(メイン/設定/ログ/使い方/チュートリアル/デモ)・模擬購入フロー(正常系・異常系)
+- [x] STEP 7 性能計測(模擬環境100回。100/100成功、検知→チェックアウト到達 最大262ms(最新。環境により最大42〜262msと変動))→ `release/BENCHMARK_REPORT.md`
+- [!] STEP 8 iPhone実機検証 — 検証用スクリプト `StockAssist-LicenseCheck.user.js` と `docs/POC_DEVICE_CHECKLIST.md` を用意。**結果待ち**
+- [~] STEP 9 対象サイト対応 — 本番は通知・表示補助のみ。`MellojoyAdapter` の画面解析は一般的なShopify構造の推定で**実サイト未検証**。運営者の許諾は**未取得**
+- [x] STEP 10 セキュリティ(静的スキャン24項目・依存の確認)→ `SECURITY_REPORT.md`
+- [~] STEP 11 販売パッケージ — 文書・PDF・ZIPのスクリプトは用意。**販売可能なZIPは、認証サーバー設置後の本番ビルドでのみ作れる**(体裁確認用 `--review-only` のみ)
+- [ ] STEP 12 note販売 — 記事の下書きあり。**価格・公開はユーザーの判断。noteの規約は未確認**
+### ライセンス認証
+- [x] 認証サーバー(Workers + D1向け): 発行・初回認証・チャレンジ署名・更新・解除・申請・管理API
+- [x] クライアント認証・アプリ統合・事前更新(販売開始の直前・購入フロー中は通信しない)
+- [x] 管理画面(Workerから配信、Cloudflare Access保護。Accessの設定は**未実施**)
+- [x] 難読化ビルド・難読化ビルドでのE2E
+- [!] Cloudflareへのデプロイ・Access設定・本番URLでの確認(アカウント作成・デプロイ・有料プランは**事前承認が必要**。未実施)
+- [!] 実機でのストレージ・非抽出鍵・通信・iCloud複製の確認(未実施)
+### PC版 Chrome拡張
+- [x] 実装済み(MV3・サイドパネル・通知・ログ・模擬EC)。ライセンス認証は**未対応**
+- [x] 単体・E2E(13件)合格
 
-## 方針(規約調査を踏まえた確定事項)
-- Mellojoy 利用規約 Section 12(i) はクロール/スクレイピングを禁止、明示的な自動化許諾なし
-  → **Mellojoy への継続アクセス・自動監視・自動カート/チェックアウトは本番で無効**。
-  → 実店舗ではユーザーが手動で開いたページ上での「表示補助・通知・手動購入の支援」までに限定。
-- 自動カート追加/チェックアウトは MockStoreAdapter のみ(デモモード)。
-- 決済確定は常にユーザー手動。CAPTCHA/順番待ち/数量制限/アクセス制限は回避しない。
-
-## 作業項目
-### STEP 0 事前調査 → docs/research.md
-- [x] Mellojoy 利用規約確認 (2026-12-02)
-- [ ] Shopify 公式ドキュメント確認
-- [ ] Chrome 拡張 MV3 / sidePanel / alarms / notifications の最新仕様確認
-- [ ] note ファイル販売仕様確認
-- [ ] 外部ライブラリのライセンス確認(依存確定後)
-
-### STEP 1 開発環境構築
-- [!] Node.js LTS / Git 導入(承認待ち)
-- [ ] git init / TypeScript / Vite / MV3 manifest / Vitest / Playwright / build コマンド
-
-### STEP 2 模擬ECサイト (mock-store/)
-- [ ] 一覧/詳細/在庫切れ/在庫あり/カート/チェックアウト/順番待ち/模擬決済
-- [ ] 設定可能項目: 在庫復活時刻・数量・価格・販売終了・順番待ち・サーバーエラー・遅延・認証画面・数量制限・構造変化
-
-### STEP 3 拡張基本機能
-- [ ] サイドパネル3タブ / 設定保存 / 商品登録 / スケジューラー / カウントダウン / 通知 / 状態管理 / ログ
-
-### STEP 4 購入フロー (模擬サイト限定)
-- [ ] 在庫検知→商品確認→カート→チェックアウト→順番待ち→決済画面(ユーザー決済)
-- [ ] 価格上限超過/数量制限/商品不一致/予期せぬ遷移で停止、二重処理防止
-
-### STEP 5 性能計測 (T0〜T5, 100回以上) → release/BENCHMARK_REPORT.md
-### STEP 6 実店舗向け許可済み機能の対応表 (規約適合)
-### STEP 7 自動テスト → docs/test-report.md
-### STEP 8 セキュリティレビュー (権限最小化・npm audit)
-### STEP 9 販売用ビルド StockAssist-v1.0.0.zip (50MB以内, Node不要)
-### STEP 10 販売資料(INSTALL/USER_GUIDE/FAQ/LICENSE/PRIVACY/CHANGELOG/note_article/screenshots)
-
-## 予定ディレクトリ
-src/{background,content,sidepanel,adapters,core,notifications,storage,types,utils} / tests/{unit,e2e} / mock-store / docs / scripts / release
+## テスト・報告書
+`TEST_REPORT.md` / `SECURITY_REPORT.md` / `release/BENCHMARK_REPORT.md` / `docs/LICENSE_TEST_REPORT.md` / `docs/POC_DEVICE_CHECKLIST.md`

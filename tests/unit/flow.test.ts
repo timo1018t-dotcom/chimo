@@ -38,9 +38,9 @@ describe('decide: product page', () => {
     const a = decide(input({ flow: { step: 'confirmed', detectedAt: 1, cartAttempted: true } }));
     expect(a).toMatchObject({ type: 'wait', reason: 'cart_pending' });
   });
-  it('goes to checkout once the cart reflects the item', () => {
+  it('goes to the cart page (not straight to checkout) once the cart reflects the item', () => {
     const a = decide(input({ snap: { cartQuantity: 1 }, flow: { step: 'confirmed', detectedAt: 1, cartAttempted: true } }));
-    expect(a).toEqual({ type: 'gotoCheckout' });
+    expect(a).toEqual({ type: 'gotoCart' });
   });
   it('stops when price exceeds the cap', () => {
     expect(decide(input({ snap: { price: 5001 } }))).toMatchObject({ type: 'stop', code: 'price_exceeded' });
@@ -89,10 +89,10 @@ describe('decide: capabilities (site permission)', () => {
     const snap = { kind: 'product', productKey: 'a', stock: 'in' } as PageSnapshot;
     expect(decide({ ...input({ caps: NONE }), snapshot: snap })).toMatchObject({ type: 'notifyManual' });
   });
-  it('never returns addToCart / gotoCheckout when disabled', () => {
+  it('never returns addToCart / gotoCart / gotoCheckout when disabled', () => {
     for (const flow of [{}, { step: 'confirmed' as const }, { step: 'confirmed' as const, cartAttempted: true }]) {
       const a = decide(input({ caps: NONE, flow, snap: { cartQuantity: 1 } }));
-      expect(['addToCart', 'gotoCheckout']).not.toContain(a.type);
+      expect(['addToCart', 'gotoCart', 'gotoCheckout']).not.toContain(a.type);
     }
   });
   it('adds to cart but hands off before checkout when autoCheckout is off', () => {

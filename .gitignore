@@ -5,3 +5,7 @@ test-results/
 playwright-report/
 .playwright-profile/
 *.log
+license-secrets/
+.dev.vars
+.wrangler/
+dist-mobile/

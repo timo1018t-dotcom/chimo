@@ -1,8 +1,9 @@
 import { ERROR_GUIDE } from '../core/errors';
+import { freeProduct, type Tier } from '../core/tier';
 import { newFlow } from '../core/flow';
 import { markNotified, shouldNotify } from '../core/dedupe';
 import { toCSV, toJSON } from '../core/log';
-import { LATE_THRESHOLD_MS, lateness, leadTime, nextSaleTime } from '../core/scheduler';
+import { LATE_THRESHOLD_MS, lateness, leadTime, nextSaleTime, saleTimePassedToday } from '../core/scheduler';
 import { parseImport, validateProduct, validateSettings } from '../core/validation';
 import { findAdapter } from '../adapters';
 import type { Store } from '../storage/store';
@@ -21,10 +22,14 @@ export interface Env {
   hasAlarm(name: string): Promise<boolean>;
   clearAlarms(): Promise<void>;
   openTab(url: string): Promise<void>;
+  /** 無料版・有料版(無ければ有料版=これまでどおり)。無料版のときは、実行する商品を無料版の設定に置き換える */
+  tier?(): Tier;
 }
 
 export const ALARM_LEAD = 'sa-lead';
 export const ALARM_SALE = 'sa-sale';
+/** ページの読み込み中などで販売開始の時刻をまたいだとき、この時間内なら、販売開始として扱う(再読み込みの時間枠と同じ2分) */
+export const SALE_CATCHUP_MS = 120_000;
 
 const ok = <T,>(data: T): Response<T> => ({ ok: true, data });
 
@@ -36,10 +41,32 @@ export class Service {
 
   /** 実行対象の商品(デモ中はデモ用商品) */
   private async activeProduct(run: RunState): Promise<Product | null> {
-    return run.mode === 'demo' ? this.store.getDemoProduct() : this.store.getProduct();
+    if (run.mode === 'demo') return this.store.getDemoProduct();
+    const saved = await this.store.getProduct();
+    // 無料版の制限は、画面だけでなく、実行する設定そのものに適用する(保存してある設定は書き換えない)
+    return this.isFree() ? freeProduct(saved) : saved;
+  }
+  private isFree(): boolean {
+    return this.env.tier?.() === 'free';
   }
 
-  async handle(req: Request): Promise<Response> {
+  /**
+   * 保存の順番待ち。保存は「読む → 直す → 書く」なので、2つの処理が同時に走ると、片方の書き込みが消える
+   * (実機のログで、記録の行が抜けていた)。入口(handle / onAlarm / restore)を、1つずつ順番に処理する。
+   * 中から入口を呼び直さないこと(順番待ちが解けなくなる)。
+   */
+  private queue: Promise<unknown> = Promise.resolve();
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  handle(req: Request): Promise<Response> {
+    return this.serial(() => this.handleNow(req));
+  }
+
+  private async handleNow(req: Request): Promise<Response> {
     try {
       switch (req.t) {
         case 'state':
@@ -125,14 +152,22 @@ export class Service {
       this.store.getRun(),
       this.store.getFlow(),
     ]);
-    return { settings, product, run, flow, version: this.env.version };
+    const activeProduct = run.mode === 'demo' && (run.running || flow) ? ((await this.store.getDemoProduct()) ?? product) : this.isFree() ? freeProduct(product) : product;
+    return { settings, product, activeProduct, run, flow, version: this.env.version };
   }
 
   private async ctx(): Promise<CtxResponse> {
     const run = await this.store.getRun();
     const product = await this.activeProduct(run);
     const flow = await this.store.getFlow();
-    return { active: run.running && !!product && product.enabled && !!flow, product, flow, run };
+    const settings = await this.store.getSettings();
+    return {
+      active: run.running && !!product && product.enabled && !!flow,
+      product,
+      flow,
+      run,
+      autoPurchase: settings.autoPurchase === true,
+    };
   }
 
   // --- 開始・停止 -----------------------------------------------------------
@@ -146,15 +181,36 @@ export class Service {
         return { ok: false, message: 'デモは模擬サイトでのみ動作します' };
       await this.store.setDemoProduct(demoProduct);
       product = demoProduct;
+    } else if (this.isFree()) {
+      // 無料版: 商品の登録は要らない(トップページの新着を選ぶ)
+      product = freeProduct(await this.store.getProduct());
     } else {
       product = await this.store.getProduct();
       if (!product) return { ok: false, message: '先に「設定」タブで商品を登録してください' };
       if (!product.enabled) return { ok: false, message: '商品が無効になっています。設定で有効にしてください' };
+      // トップページや一覧ページのURLでは、在庫を読み取れず、何も起きない。始める前にお知らせして、設定へ誘導する。
+      const adapter = findAdapter(product.url);
+      if (adapter && adapter.id !== 'mock-store' && !(product.titleKeyword ?? '').trim()) {
+        try {
+          if (adapter.productKey(new URL(product.url)) === null)
+            return {
+              ok: false,
+              message:
+                '登録されているURLは、商品のページではありません。商品のページを登録するか、お店のトップページを登録して「商品名のキーワード」を入れてから、もう一度「開始」を押してください',
+            };
+        } catch {
+          /* 形式エラーは保存時に出る */
+        }
+      }
     }
     const settings = await this.store.getSettings();
     const nextSaleAt = mode === 'live' ? nextSaleTime(now, settings.saleTime, settings.days) : null;
     if (mode === 'live' && nextSaleAt === null)
       return { ok: false, message: '販売開始時刻と曜日を確認してください' };
+
+    // 今日が販売日で、販売開始時刻をすでに過ぎているときは、「開始」を押した時点を販売開始として、すぐ動き出す
+    // (テスト・遅れて開始したとき用)。次回の販売開始は、通常どおり次の予定日に入れる。
+    const immediate = mode === 'live' && saleTimePassedToday(now, settings.saleTime, settings.days) !== null;
 
     await this.store.setFlow(newFlow(this.env.uuid()));
     await this.store.setRun({
@@ -163,9 +219,17 @@ export class Service {
       status: 'waiting',
       startedAt: now,
       nextSaleAt,
+      lastSaleAt: immediate ? now : null,
       lastError: null,
     });
-    await this.store.addLog({ product: product.name, event: mode === 'demo' ? 'デモ開始' : '待機開始', state: 'waiting' }, now);
+    await this.store.addLog(
+      {
+        product: product.name,
+        event: mode === 'demo' ? 'デモ開始' : immediate ? '待機開始(販売開始時刻を過ぎているため、すぐ開始)' : '待機開始',
+        state: 'waiting',
+      },
+      now,
+    );
     if (mode === 'live') await this.schedule();
     return ok(null);
   }
@@ -209,11 +273,15 @@ export class Service {
     const flow = await this.store.getFlow();
     if (!flow) return { ok: false, message: 'no flow' };
     if (flow.step === 'stopped' || flow.step === 'done') return ok(flow); // 停止後は更新を受け付けない
-    const { timestamps, ...rest } = req.patch;
+    const { timestamps, releaseAttempt, ...rest } = req.patch;
     const next: FlowState = { ...flow, ...rest, timestamps: { ...flow.timestamps, ...(timestamps ?? {}) } };
-    // 二重処理防止: cartAttempted は一度 true になったら戻さない
+    // 二重処理防止: cartAttempted は一度 true になったら戻さない。
+    // 例外は releaseAttempt だけ: 高速モードが、カートの中身を読んで「入っていない」と確かめたとき(422 など)
     if (flow.cartAttempted) next.cartAttempted = true;
-    await this.store.setFlow(next);
+    if (releaseAttempt === true) next.cartAttempted = false;
+    // 記録だけ(状態の変更なし)のときは、状態を書き直さない(書き込みの回数を減らす)
+    const changed = Object.keys(rest).length > 0 || Object.keys(timestamps ?? {}).length > 0 || releaseAttempt === true;
+    if (changed) await this.store.setFlow(next);
     if (req.status) await this.store.patchRun({ status: req.status });
     if (req.log) await this.store.addLog(req.log, this.env.now());
     if (next.step === 'done') {
@@ -277,15 +345,27 @@ export class Service {
     if (lead !== null) await this.env.setAlarm(ALARM_LEAD, lead);
   }
 
-  /** Chrome 起動・SW 再起動・スリープ復帰時の状態確認 */
-  async restore(): Promise<void> {
+  /** Chrome 起動・SW 再起動・スリープ復帰時・ページを開いたときの状態確認 */
+  restore(): Promise<void> {
+    return this.serial(() => this.restoreNow());
+  }
+
+  private async restoreNow(): Promise<void> {
     const now = this.env.now();
     const run = await this.store.getRun();
     if (!run.running || run.mode !== 'live') return;
     const product = await this.store.getProduct();
     if (run.nextSaleAt !== null && run.nextSaleAt <= now) {
-      // 休止中に販売開始時刻を過ぎていた
       const late = lateness(run.nextSaleAt, now);
+      if (late <= SALE_CATCHUP_MS && (run.lastSaleAt ?? 0) < run.nextSaleAt) {
+        // ページの読み込み中(再読み込み・移動)に、販売開始の時刻をまたいだ。
+        // 以前は「過ぎていた」とだけ記録して、販売開始として扱わず、何も動かなかった。本来の時刻を販売開始とする。
+        await this.store.addLog({ product: product?.name ?? '-', event: `販売開始時刻(ページの読み込み中に過ぎたため、読み込み後に開始。${late}ms遅れ)`, state: 'waiting', durationMs: late }, now);
+        await this.store.patchRun({ lastSaleAt: run.nextSaleAt });
+        await this.schedule();
+        return;
+      }
+      // 休止中に販売開始時刻を過ぎていた
       await this.store.addLog({ product: product?.name ?? '-', event: '休止中に販売開始時刻を過ぎました', state: 'late', durationMs: late }, now);
       if (late > LATE_THRESHOLD_MS)
         await this.notify(`missed:${run.nextSaleAt}`, '販売開始時刻を過ぎていました', 'PCのスリープやChromeの終了で通知できませんでした。商品ページをご確認ください。', 'sale', false);
@@ -296,7 +376,11 @@ export class Service {
     if (!hasSale) await this.schedule();
   }
 
-  async onAlarm(name: string, scheduledAt: number | null): Promise<void> {
+  onAlarm(name: string, scheduledAt: number | null): Promise<void> {
+    return this.serial(() => this.onAlarmNow(name, scheduledAt));
+  }
+
+  private async onAlarmNow(name: string, scheduledAt: number | null): Promise<void> {
     const now = this.env.now();
     const run = await this.store.getRun();
     if (!run.running) return;
@@ -309,7 +393,7 @@ export class Service {
     } else if (name === ALARM_SALE && run.nextSaleAt) {
       await this.notify(`sale:${run.nextSaleAt}`, '販売開始の時刻です', `クリックして商品ページを開きます。${lateNote}`, 'sale', false);
       await this.store.addLog({ product: product?.name ?? '-', event: '販売開始時刻', state: 'waiting', durationMs: late }, now);
-      await this.store.patchRun({ nextSaleAt: null });
+      await this.store.patchRun({ nextSaleAt: null, lastSaleAt: now });
       await this.schedule(); // 次回分
     }
   }

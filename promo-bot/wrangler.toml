@@ -1,0 +1,34 @@
+# 販促投稿BOT(promo-bot)。認証サーバー(license-server)とは別の Worker・別の D1。
+# 詳しい手順は README.md / docs/OWNER_SETUP.md。
+name = "promo-bot"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+# 管理用の HTTP(/status など)は Authorization: Bearer <ADMIN_KEY> が必須。ADMIN_KEY を登録するまでは 503 を返す(安全側)。
+# 公開URLを一切持たせたくない場合は workers_dev = false にする(Cron は動く。管理は wrangler d1 execute で行う)。
+workers_dev = true
+preview_urls = false
+
+[triggers]
+# 15分ごとに起動。実際に投稿するかは「その日の投稿枠」の時刻と各種の上限で決まる(src/planner.ts)。
+crons = ["*/15 * * * *"]
+
+[vars]
+# "false" のときだけ実投稿モード。さらに D1 の live_ack が必要(二重の鍵)。それ以外は常にドライラン。
+DRY_RUN = "false"
+# 有効にするプラットフォーム(カンマ区切り)。X は有料(従量課金)なので自動投稿せず、手動投稿用の文面の記録だけ(下の DRYRUN_PLATFORMS)。
+PLATFORMS = "threads,x"
+# ここに入れたプラットフォームは、実投稿モードでも常にドライラン(記録だけ)。X を自動投稿に切り替えるときは、これを空にする(有料。docs/RESEARCH_PLATFORMS.md)。
+DRYRUN_PLATFORMS = "x"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "promo-bot"
+# 本番の D1(2026-12-03 に `wrangler d1 create promo-bot` で作成。秘密ではない)。
+# ローカル検証(wrangler dev --local)は、この値のままでローカルDBを作る。
+database_id = "4bf0f8e2-3db1-400e-a321-7f7a689b96c3"
+migrations_dir = "migrations"
+
+# 秘密の値は wrangler secret で登録する(コード・リポジトリ・チャットには出さない):
+#   ADMIN_KEY          : 管理用HTTPの合言葉(長いランダム文字列)
+#   THREADS_TOKEN      : Threads の長期トークン(scripts/threads-exchange.mjs の出力をパイプで登録)
+#   X_CONSUMER_KEY / X_CONSUMER_SECRET / X_ACCESS_TOKEN / X_ACCESS_SECRET : X を有効にする場合だけ

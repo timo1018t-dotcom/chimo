@@ -43,6 +43,14 @@ export const MAX_METRICS = 300;
 export class Store {
   constructor(private area: StorageArea) {}
 
+  /** 「読む → 足す → 書く」の処理を1つずつ行う(同時に走ると、片方が消える。画面から直接書くログも、ここを通る) */
+  private chain: Promise<unknown> = Promise.resolve();
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
   private async read<T>(key: string, fallback: T): Promise<T> {
     const r = await this.area.get(key);
     return key in r ? (r[key] as T) : fallback;
@@ -77,10 +85,12 @@ export class Store {
   setRun(r: RunState) {
     return this.area.set({ [KEYS.run]: r });
   }
-  async patchRun(patch: Partial<RunState>): Promise<RunState> {
-    const next = { ...(await this.getRun()), ...patch };
-    await this.setRun(next);
-    return next;
+  patchRun(patch: Partial<RunState>): Promise<RunState> {
+    return this.locked(async () => {
+      const next = { ...(await this.getRun()), ...patch };
+      await this.setRun(next);
+      return next;
+    });
   }
 
   getFlow(): Promise<FlowState | null> {
@@ -93,10 +103,12 @@ export class Store {
   getLogs(): Promise<LogEntry[]> {
     return this.read<LogEntry[]>(KEYS.logs, []);
   }
-  async addLog(input: NewLog, now = Date.now()): Promise<LogEntry> {
-    const entry = createEntry(now, input);
-    await this.area.set({ [KEYS.logs]: append(await this.getLogs(), entry, MAX_LOG_ENTRIES) });
-    return entry;
+  addLog(input: NewLog, now = Date.now()): Promise<LogEntry> {
+    return this.locked(async () => {
+      const entry = createEntry(now, input);
+      await this.area.set({ [KEYS.logs]: append(await this.getLogs(), entry, MAX_LOG_ENTRIES) });
+      return entry;
+    });
   }
   clearLogs() {
     return this.area.set({ [KEYS.logs]: [] });
@@ -112,10 +124,12 @@ export class Store {
   getMetrics(): Promise<MetricRecord[]> {
     return this.read<MetricRecord[]>(KEYS.metrics, []);
   }
-  async addMetric(m: MetricRecord) {
-    const cur = await this.getMetrics();
-    const next = [...cur, m];
-    await this.area.set({ [KEYS.metrics]: next.slice(-MAX_METRICS) });
+  addMetric(m: MetricRecord): Promise<void> {
+    return this.locked(async () => {
+      const cur = await this.getMetrics();
+      const next = [...cur, m];
+      await this.area.set({ [KEYS.metrics]: next.slice(-MAX_METRICS) });
+    });
   }
   clearMetrics() {
     return this.area.set({ [KEYS.metrics]: [] });

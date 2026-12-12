@@ -19,6 +19,35 @@ export interface Product {
   /** 価格上限(税込・1点あたり)。null なら上限なし */
   maxPrice: number | null;
   enabled: boolean;
+  /**
+   * 商品ページのURLが、販売開始のときに初めて発行される場合に使う。
+   * 商品URLに、お店のトップページや一覧ページを登録し、このキーワードを含む商品を、販売開始のあとに、一覧から探して開く。
+   * 1行に1つ(複数可)。上の行が優先。どれか1つを含む商品を開く。
+   */
+  titleKeyword?: string;
+  /** 商品ページで選びたい種類(選択肢)のキーワード。上から優先。空なら、最初から選ばれているものを使う */
+  optionKeywords?: string[];
+  /**
+   * 複数のアイテムを買うとき(2つ以上)。1つ目は、上の url・titleKeyword・optionKeywords・quantity と同じ内容。
+   * 無い・1つだけなら、これまでどおり1つのアイテムとして動く。
+   */
+  items?: ProductItem[];
+  /**
+   * 無料版(core/tier.ts の freeProduct が作る。保存はしない): 商品名で探さず、「販売開始のあとに、トップページに新しく出た商品」を選ぶ。
+   */
+  freePick?: true;
+}
+
+/** 買うもの1つ分(複数のアイテムを買うとき) */
+export interface ProductItem {
+  /** 商品名(1行に1つ。上が優先。どれか1つを含む商品)。商品ページのURLがあれば空でもよい */
+  keyword: string;
+  /** 詳細(種類・キャラクターなど)。上が優先。種類の名前、または商品名に含まれる言葉で探す。空なら、最初から選ばれているもの */
+  detail: string[];
+  /** 個数 */
+  quantity: number;
+  /** 商品ページのURL(任意)。あれば、一覧から探さずに、この商品のデータを確かめる */
+  url?: string;
 }
 
 export interface Settings {
@@ -31,6 +60,12 @@ export interface Settings {
   notifyLead: boolean;
   notifyStock: boolean;
   soundEnabled: boolean;
+  /**
+   * 本番のお店で、自動でカートに入れ、チェックアウト画面まで進める機能を使うか。
+   * 既定は false(利用者が自分で、規約を確認したうえでオンにする)。
+   * 支払いの確定と、お客様情報の入力は、この設定がオンでも行わない。
+   */
+  autoPurchase?: boolean;
 }
 
 export type RunMode = 'live' | 'demo';
@@ -42,11 +77,14 @@ export interface RunState {
   startedAt: number | null;
   /** 次回の販売開始予定 (epoch ms)。デモでは null */
   nextSaleAt: number | null;
+  /** 直近で販売開始時刻になった時刻(epoch ms)。「販売開始」の表示に使う */
+  lastSaleAt: number | null;
   lastError: ErrorCode | null;
 }
 
 export type PageKind =
   | 'product'
+  | 'listing' // お店のトップページ・一覧ページ(商品へのリンクが並ぶページ)
   | 'cart'
   | 'checkout'
   | 'queue'
@@ -58,8 +96,17 @@ export type PageKind =
 
 export type StockReading = 'in' | 'out' | 'ended' | 'unknown';
 
+export interface ProductLink {
+  /** 商品ページの絶対URL */
+  href: string;
+  /** リンクの周りに表示されている文字(商品名の一致の判定に使う) */
+  text: string;
+}
+
 export interface PageSnapshot {
   kind: PageKind;
+  /** 一覧ページに並んでいる商品へのリンク */
+  links?: ProductLink[];
   /** 商品を識別するキー(URLから取得したもの) */
   productKey?: string;
   title?: string;
@@ -134,6 +181,8 @@ export type FlowAction =
   | { type: 'wait'; reason: string; status?: StockStatus }
   | { type: 'confirm' }
   | { type: 'addToCart' }
+  /** カートページへ移動して、カートの中身を確認する(チェックアウトの前に必ず経由する) */
+  | { type: 'gotoCart' }
   | { type: 'gotoCheckout' }
   | { type: 'notifyManual'; reason: string }
   | { type: 'handoff' }

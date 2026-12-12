@@ -75,7 +75,8 @@ describe('Controller on the mock store (all automation enabled)', () => {
     await vi.waitFor(async () => expect(navigate).toHaveBeenCalledTimes(1), { timeout: 1000 });
 
     expect(clicks.n).toBe(1); // 二重カート追加なし
-    expect(navigate.mock.calls[0]?.[0]).toBe('chrome-extension://abc/mock-store/checkout.html');
+    // チェックアウトへ直行せず、まずカートページで中身を確認する
+    expect(navigate.mock.calls[0]?.[0]).toBe('chrome-extension://abc/mock-store/cart.html');
     const flow = await store.getFlow();
     expect(flow?.cartAttempted).toBe(true);
     const t = flow!.timestamps;
@@ -160,6 +161,16 @@ describe('Controller on the mock store (all automation enabled)', () => {
       await flush();
       c.stop();
     };
+
+    // カートページで中身を確認 → チェックアウトへ進む
+    document.body.innerHTML = '<span data-sa-cart-qty="1"></span><span data-sa-total="3300"></span>';
+    document.body.setAttribute('data-page', 'cart');
+    const nav = vi.fn();
+    const cc = new Controller({ adapter: MockStoreAdapter, doc: document, href: () => 'chrome-extension://abc/mock-store/cart.html', bridge: bridgeFor(service), navigate: nav, pollMs: 0 });
+    await cc.start();
+    await flush();
+    cc.stop();
+    expect(nav.mock.calls[0]?.[0]).toBe('chrome-extension://abc/mock-store/checkout.html');
 
     await visit('checkout', '<span data-sa-total="3300"></span>');
     expect((await store.getFlow())?.timestamps.T4).toBeDefined();

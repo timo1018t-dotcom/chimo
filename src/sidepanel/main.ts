@@ -123,7 +123,8 @@ function renderTabs(): HTMLElement {
 // ---------------------------------------------------------------- タブ1: 購入アシスト
 function renderAssist(s: AppState): Node[] {
   const out: Node[] = [];
-  const { run, product } = s;
+  const { run } = s;
+  const product = s.activeProduct;
   const adapter = product ? findAdapter(product.url) : null;
   const status: StockStatus = product ? run.status : 'unset';
 

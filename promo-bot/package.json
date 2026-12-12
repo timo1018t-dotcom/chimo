@@ -1,0 +1,24 @@
+{
+  "name": "promo-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "販促投稿BOT(Cloudflare Workers + D1)。承認済みの文面だけを、決めた間隔で Threads / X に投稿する。既定はドライラン。",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p .",
+    "lint:bank": "node scripts/lint-bank.mjs",
+    "review:doc": "node scripts/lint-bank.mjs --write-review docs/BANK_REVIEW.md",
+    "approve": "node scripts/approve.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply promo-bot --local",
+    "db:migrate:remote": "wrangler d1 migrations apply promo-bot --remote",
+    "dev": "wrangler dev --local --test-scheduled",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
+  }
+}

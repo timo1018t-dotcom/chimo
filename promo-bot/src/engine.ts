@@ -1,0 +1,180 @@
+// 実行の中心。Cron(15分ごと)から呼ばれ、「その日の投稿枠」が来ていれば、承認済みの文面を1つ選んで投稿する(ドライランなら記録だけ)。
+//
+// 安全策(順に効く):
+//  1. 停止スイッチ: FORCE_HALT / D1 の halt:* / halt:<platform>。失敗時は自動で halt:<platform> が入る。
+//  2. 二重の鍵: 実投稿は DRY_RUN="false" かつ D1 の live_ack="yes" のときだけ。
+//  3. 1日の上限(HARD_MAX_POSTS_PER_DAY=12)と最短間隔。
+//  4. 承認済み(ハッシュ一致)の文面だけ。投稿直前にもリンターをもう一度かける。
+//  5. 同じ文面はクールダウン中は再投稿しない。尽きたら投稿しない(再投稿で埋めない)。
+//  6. 失敗しても再試行しない。停止して記録する。枠は DB の一意制約で1回だけ。
+import type { Deps, Env, Mode, Platform, ProductConfig, PlatformPolicy } from './types.ts';
+import { checkCandidate, pickPost } from './bank.ts';
+import { CATCHUP_MS, HARD_MAX_POSTS_PER_DAY, planDay, type Slot } from './planner.ts';
+import { PRODUCTS } from './products.ts';
+import { claimSlot, countOnDate, finishSlot, getHistory, getSetting, lastUsedAtMs, logEvent, setSetting, slotExists, type SlotRef } from './store.ts';
+import { jstDateString } from './text.ts';
+import { fetchThreadsUserId, publishThreads, PlatformError, scrub } from './adapters/threads.ts';
+import { publishX } from './adapters/x.ts';
+import { loadThreadsToken, type TokenState } from './threadsToken.ts';
+
+export type ActionKind = 'noop' | 'planned' | 'posted' | 'skipped' | 'failed';
+export interface TickAction { productId: string; platform: Platform; slotKey?: string; action: ActionKind; detail?: string; text?: string }
+
+export const LIVE_CONFIRM_PHRASE = 'I_APPROVE_LIVE_POSTING';
+
+export function defaultDeps(): Deps {
+  return { fetch: (i, init) => fetch(i, init), sleep: (ms) => new Promise((r) => setTimeout(r, ms)), rng: Math.random };
+}
+
+export function enabledPlatforms(env: Env): Platform[] {
+  const list = (env.PLATFORMS ?? 'threads').split(',').map((s) => s.trim().toLowerCase());
+  return (['threads', 'x'] as Platform[]).filter((p) => list.includes(p));
+}
+
+export async function modeOf(env: Env): Promise<Mode> {
+  if (env.DRY_RUN === 'false' && (await getSetting(env.DB, 'live_ack')) === 'yes') return 'live';
+  return 'dry_run';
+}
+
+export async function haltReason(env: Env, platform: Platform): Promise<string | null> {
+  if (env.FORCE_HALT === 'true') return 'FORCE_HALT=true';
+  const all = await getSetting(env.DB, 'halt:*');
+  if (all) return `halt:* ${all}`;
+  const p = await getSetting(env.DB, `halt:${platform}`);
+  if (p) return `halt:${platform} ${p}`;
+  return null;
+}
+
+export async function haltPlatform(env: Env, platform: Platform | '*', reason: string, nowIso: string): Promise<void> {
+  await setSetting(env.DB, `halt:${platform}`, `${nowIso} ${reason}`.slice(0, 300), nowIso);
+  await logEvent(env.DB, 'error', 'halted', `${platform}: ${reason}`, nowIso);
+}
+
+export async function runTick(env: Env, opts: { now?: Date; deps?: Deps; products?: ProductConfig[] } = {}): Promise<TickAction[]> {
+  const now = opts.now ?? new Date();
+  const deps = opts.deps ?? defaultDeps();
+  const products = opts.products ?? PRODUCTS;
+  const globalMode = await modeOf(env);
+  const dryOnly = (env.DRYRUN_PLATFORMS ?? 'x').split(',').map((v) => v.trim().toLowerCase());
+  const dateStr = jstDateString(now);
+  const out: TickAction[] = [];
+
+  // Threads のトークンの取り込み・更新は、ドライランでも毎回行う(投稿ではなく保守。失敗は event_log に記録)。
+  let tokenState: TokenState | undefined;
+  if (enabledPlatforms(env).includes('threads') && !(await haltReason(env, 'threads'))) {
+    try { tokenState = await loadThreadsToken(env, now, deps); } catch (e) { await logEvent(env.DB, 'error', 'token_maintenance_error', String((e as Error)?.message ?? e).slice(0, 300), now.toISOString()); }
+  }
+
+  for (const platform of enabledPlatforms(env)) {
+    const halt = await haltReason(env, platform);
+    // DRYRUN_PLATFORMS に入っているプラットフォームは、全体が実投稿でも、常にドライラン(= 手動投稿用の「今日の文面」を記録するだけ)。
+    const mode: Mode = globalMode === 'live' && dryOnly.includes(platform) ? 'dry_run' : globalMode;
+    for (const product of products) {
+      const policy = product.platforms[platform];
+      if (!policy) continue;
+      if (halt) { out.push({ productId: product.id, platform, action: 'noop', detail: `halted: ${halt}` }); continue; }
+      const slots = planDay(product.id, platform, dateStr, policy);
+      for (const slot of slots) {
+        const ref: SlotRef = { productId: product.id, platform, slotKey: slot.key, mode };
+        if (await slotExists(env.DB, ref)) continue;
+        if (now.getTime() < slot.atMs) break;
+        if (now.getTime() - slot.atMs > CATCHUP_MS) {
+          await claimSlot(env.DB, ref, { createdAt: now.toISOString(), bankId: '-', status: 'skipped', detail: 'missed: 枠の時刻から3時間以上過ぎた' });
+          out.push({ productId: product.id, platform, slotKey: slot.key, action: 'skipped', detail: 'missed' });
+          continue;
+        }
+        out.push(await handleSlot(env, now, deps, product, platform, policy, slot, ref, tokenState));
+        break; // 1回の起動で、1プラットフォームにつき1投稿まで
+      }
+    }
+  }
+  return out;
+}
+
+async function skip(env: Env, now: Date, ref: SlotRef, reason: string): Promise<TickAction> {
+  await claimSlot(env.DB, ref, { createdAt: now.toISOString(), bankId: '-', status: 'skipped', detail: reason });
+  return { productId: ref.productId, platform: ref.platform, slotKey: ref.slotKey, action: 'skipped', detail: reason };
+}
+
+async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfig, platform: Platform, policy: PlatformPolicy, slot: Slot, ref: SlotRef, tokenState?: TokenState): Promise<TickAction> {
+  const mode = ref.mode;
+  const nowIso = now.toISOString();
+  const dateStr = slot.key.slice(0, 10);
+  const base = { productId: product.id, platform, slotKey: slot.key };
+
+  if ((await countOnDate(env.DB, platform, mode, dateStr)) >= HARD_MAX_POSTS_PER_DAY) return skip(env, now, ref, 'daily_cap');
+  const last = await lastUsedAtMs(env.DB, platform, mode);
+  if (last !== null && now.getTime() - last < policy.minIntervalHours * 3600_000) {
+    return { ...base, action: 'noop', detail: 'min_interval: まだ間隔があいていない(枠は消費しない)' };
+  }
+
+  // 選び方: 対象のプラットフォームの文面から、クールダウン・切り口・ゆらぎで1つ選ぶ → その1本だけ、承認とリンター(雛形と置き換え後)を確認する。
+  // 落ちたら外して選び直す。(無料枠の CPU 上限 10ms に収めるため、全文面を毎回検査しない)
+  const allowUnapproved = mode === 'dry_run' && env.PREVIEW_UNAPPROVED === 'true';
+  const hist = await getHistory(env.DB, product.id, platform, mode);
+  const lastAngle = hist.lastBankId ? product.bank.find((b) => b.id === hist.lastBankId)?.angle : undefined;
+  const reasons: Record<string, number> = {};
+  let pool = product.bank.filter((b) => b.platforms.includes(platform)).map((post) => ({ post }));
+  let picked: { post: (typeof product.bank)[number]; text: string; linkIsPlaceholder: boolean } | null = null;
+  while (pool.length) {
+    const cand = pickPost(pool, hist.map, lastAngle, now.getTime(), policy.cooldownDays ?? product.cooldownDays, deps.rng);
+    if (!cand) break;
+    const c = await checkCandidate(cand.post, platform, product, { allowUnapproved, allowPlaceholderLink: mode === 'dry_run' });
+    if (c.ok) { picked = { post: cand.post, text: c.text!, linkIsPlaceholder: !!c.linkIsPlaceholder }; break; }
+    reasons[c.reason!] = (reasons[c.reason!] ?? 0) + 1;
+    pool = pool.filter((x) => x !== cand);
+  }
+  if (!picked) {
+    if (Object.keys(reasons).length) return skip(env, now, ref, `no_candidates: ${JSON.stringify(reasons)}`);
+    return skip(env, now, ref, `bank_exhausted: 使える文面がない(クールダウン${policy.cooldownDays ?? product.cooldownDays}日)。文面を足してください`);
+  }
+
+  const notes = [picked.linkIsPlaceholder ? 'link_placeholder' : '', allowUnapproved ? 'preview_unapproved' : ''].filter(Boolean).join(',');
+
+  // ---- ドライラン: 記録だけ。外部には何も送らない ----
+  if (mode === 'dry_run') {
+    const ok = await claimSlot(env.DB, ref, { createdAt: nowIso, bankId: picked.post.id, status: 'planned', text: picked.text, detail: notes || undefined });
+    return ok ? { ...base, action: 'planned', detail: picked.post.id + (notes ? ` (${notes})` : ''), text: picked.text } : { ...base, action: 'noop', detail: 'already_claimed' };
+  }
+
+  // ---- 実投稿 ----
+  const fail = async (detail: string, haltIt: boolean): Promise<TickAction> => {
+    await claimSlot(env.DB, ref, { createdAt: nowIso, bankId: picked.post.id, status: 'failed', text: picked.text, detail });
+    if (haltIt) await haltPlatform(env, platform, detail, nowIso);
+    return { ...base, action: 'failed', detail };
+  };
+
+  let publish: () => Promise<string>;
+  if (platform === 'threads') {
+    const tok = tokenState ?? (await loadThreadsToken(env, now, deps));
+    if (tok.status !== 'ok' || !tok.token) return fail(`threads_token_${tok.status}`, true);
+    let userId = env.THREADS_USER_ID ?? (await getSetting(env.DB, 'threads_user_id'));
+    if (!userId) {
+      try {
+        userId = await fetchThreadsUserId(tok.token, deps);
+        await setSetting(env.DB, 'threads_user_id', userId, nowIso);
+      } catch (e) { return fail(scrub((e as Error).message, [tok.token]), true); }
+    }
+    const token = tok.token;
+    const uid = userId;
+    publish = () => publishThreads({ token, userId: uid, text: picked.text }, deps);
+  } else {
+    const { X_CONSUMER_KEY: ck, X_CONSUMER_SECRET: cs, X_ACCESS_TOKEN: at, X_ACCESS_SECRET: as } = env;
+    if (!ck || !cs || !at || !as) return fail('x_credentials_missing', true);
+    publish = () => publishX({ creds: { consumerKey: ck, consumerSecret: cs, accessToken: at, accessSecret: as }, text: picked.text, nowMs: now.getTime() }, deps);
+  }
+
+  // 枠を先に「投稿中」で確保する(落ちても二重投稿にならない。再試行もしない)
+  const claimed = await claimSlot(env.DB, ref, { createdAt: nowIso, bankId: picked.post.id, status: 'posting', text: picked.text });
+  if (!claimed) return { ...base, action: 'noop', detail: 'already_claimed' };
+  try {
+    const remoteId = await publish();
+    await finishSlot(env.DB, ref, 'posted', remoteId, null);
+    return { ...base, action: 'posted', detail: picked.post.id, text: picked.text };
+  } catch (e) {
+    const msg = (e instanceof PlatformError ? e.message : scrub(String((e as Error)?.message ?? e), [])).slice(0, 500);
+    await finishSlot(env.DB, ref, 'failed', null, msg);
+    await haltPlatform(env, platform, msg, nowIso);
+    return { ...base, action: 'failed', detail: msg };
+  }
+}

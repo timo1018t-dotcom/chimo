@@ -20,7 +20,7 @@ export const chromeBridge: Bridge = {
         active: false,
         product: null,
         flow: null,
-        run: { running: false, mode: 'live', status: 'unset', startedAt: null, nextSaleAt: null, lastError: null },
+        run: { running: false, mode: 'live', status: 'unset', startedAt: null, nextSaleAt: null, lastSaleAt: null, lastError: null },
       }
     );
   },

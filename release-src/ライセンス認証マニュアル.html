@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Assist Mobile ライセンス認証マニュアル</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif; color: #1f2430; line-height: 1.8; font-size: 15px; margin: 0; background: #f4f4f8; }
+  main { max-width: 800px; margin: 0 auto; padding: 24px 20px 48px; background: #fff; }
+  h1 { font-size: 26px; margin: 0 0 4px; color: #4b2db0; }
+  h2 { font-size: 20px; margin: 32px 0 8px; padding: 4px 0 4px 10px; border-left: 6px solid #7c3aed; break-after: avoid; }
+  h3 { font-size: 16px; margin: 20px 0 4px; break-after: avoid; }
+  .sub { color: #5b6070; margin: 0 0 16px; }
+  .box { border: 1px solid #d5d7e0; border-radius: 8px; padding: 10px 14px; margin: 12px 0; background: #fafaff; break-inside: avoid; }
+  .warn { border-color: #e2b340; background: #fff7e0; }
+  .todo { border-color: #c0392b; background: #fdecea; }
+  ol, ul { padding-left: 1.4em; }
+  li { margin: 4px 0; }
+  figure { margin: 12px 0; text-align: center; break-inside: avoid; }
+  figure img { width: 250px; max-width: 100%; height: auto; border: 1px solid #c9ccd6; border-radius: 8px; }
+  figcaption { font-size: 13px; color: #5b6070; margin-top: 4px; text-align: left; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid #c9ccd6; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #eef; }
+  tr { break-inside: avoid; }
+  .btn { display: inline-block; padding: 0 8px; border: 1px solid #7c3aed; border-radius: 6px; color: #4b2db0; background: #f5f0ff; font-weight: 600; }
+  .ph { background: #ffe5e2; color: #a01c10; font-weight: 600; }
+  .flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
+  .flow span { border: 1px solid #7c3aed; border-radius: 6px; padding: 4px 10px; background: #f5f0ff; font-size: 14px; }
+  .flow i { font-style: normal; color: #7c3aed; }
+  @media print { body { background: #fff; font-size: 11pt; } main { max-width: none; padding: 0; } figure img { width: 55mm; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Stock Assist Mobile ライセンス認証マニュアル</h1>
+<p class="sub">バージョン 1.5.6 ／ ライセンスキーの申請・認証・機種変更のしかた</p>
+<p>ライセンスキーで認証していないときは「無料版」として使えます(制限つき)。有料版に切り替えるときは、パネルの「ライセンスキーを入力」を押して、届いたキーを入れます。認証すると、その場で制限が外れます(スクリプトの入れ直しは不要)。</p>
+
+<div class="box">
+  <b>この文書で分かること</b>
+  <ul>
+    <li>ライセンスキーのもらいかた(申請)</li>
+    <li>iPhone でのキーの入力(認証)</li>
+    <li>機種変更・紛失のときの手続き(無料)</li>
+    <li>認証のときに送られる情報、オフラインのときの扱い、エラーの意味</li>
+  </ul>
+</div>
+
+<h2>1. ライセンスのルール</h2>
+<ul>
+  <li><b>1つのライセンスで使えるのは、1つの端末環境(1台の iPhone の Safari)</b>です。</li>
+  <li>個人でのご利用に限ります。他の人への譲渡・共有・転売はできません。</li>
+  <li><b>機種変更は無料</b>です。</li>
+  <li>認証には、<b>初回と、およそ1日に1回</b>、インターネット接続が必要です。通信できない場合でも、<b>最大24時間</b>は続けて使えます。</li>
+  <li>くわしい条件は「利用許諾.txt」(ドラフト)をご覧ください。</li>
+</ul>
+<div class="box">
+  <b>「ライセンスキー」とは</b><br>
+  「SAM-」で始まる、英数字を4文字ずつハイフンでつないだ文字列です(例の形式: SAM-XXXX-XXXX-XXXX-XXXX)。購入した方ごとに、販売者からお送りします。<b>他の人に見られる場所に書かないでください。</b>
+</div>
+
+<h2>2. ライセンスキーをもらうまで(申請)</h2>
+<div class="flow">
+  <span>① note で購入</span><i>→</i><span>② 記事の案内に沿って申請</span><i>→</i><span>③ 販売者が購入を確認</span><i>→</i><span>④ キーが届く</span><i>→</i><span>⑤ iPhone で認証</span>
+</div>
+<ol>
+  <li><b>note で購入します。</b>購入後に、製品ファイル(ZIP)がダウンロードできます。</li>
+  <li><b>記事の案内に沿って、ライセンスの発行を申請します。</b><br>
+     申請の方法: <span>メール(お問い合わせ先のアドレス宛)</span><br>
+     申請のときに伝える内容: <span>note のユーザー名と購入日</span></li>
+  <li><b>販売者が、note の販売記録で、購入を確認します。</b>確認にかかる時間の目安: <span>確認でき次第、1〜2日以内</span></li>
+  <li><b>ライセンスキーが届きます。</b>送り方: <span>申請のメールへの返信</span></li>
+</ol>
+<div class="box warn">
+  購入の確認ができない場合(購入者を特定できない、など)は、キーをお送りできないことがあります。そのときは、お問い合わせください。<br>
+  お問い合わせ先: <span>timo1018t@gmail.com</span> ／ サポートの範囲: <span>導入とライセンス認証に関するご質問に、購入から14日間、メールで回答します。対象のお店の仕様変更への対応や、購入の成功は保証しません。</span>
+</div>
+
+<h2>3. iPhone で認証する</h2>
+<p>先に「インストール手順.html」で、本体ファイルを入れておいてください。</p>
+<ol>
+  <li>iPhone の Safari で、対象のお店 <b>https://www.mellojoyjapan.com/</b> を開きます。(本ツールは対象のお店のページで動きます。)</li>
+  <li>画面の下に「Stock Assist Mobile」のパネルが出ます。はじめての説明が出たら、「次へ」「はじめる」(または「スキップ」)で閉じます。</li>
+  <li>「ライセンス認証」の画面が出ます。</li>
+</ol>
+<figure>
+  <img src="../docs/screenshots/license-gate.png" alt="ライセンス認証の画面。ライセンスキー入力欄と「認証する」ボタン">
+  <figcaption>ライセンス認証の画面の例。上から、ライセンスキーの入力欄、「認証する」ボタン、「ライセンスキーの入手」「機種変更・端末の紛失」「お問い合わせ」の説明が並びます。<br>※ PC のブラウザ(iPhone と同じ大きさの画面)で撮った画像です。背景は開発用のテストページです。</figcaption>
+</figure>
+<ol start="4">
+  <li>「ライセンスキー」の欄に、届いたキーを入力します。コピーして貼り付けると、入力ミスを防げます。</li>
+  <li><span class="btn">認証する</span> をタップします。ボタンが「確認しています…」に変わります。そのまま待ちます。</li>
+  <li>成功すると、画面に「認証しました。」と出ます。そのあと、通常の画面(メイン)が使えます。</li>
+</ol>
+<div class="box warn">
+  認証には、インターネット接続が必要です。電波の良い場所、または Wi-Fi で行ってください。
+</div>
+
+<h3>認証できているかの確認</h3>
+<p>パネルの「設定」タブの一番上に、「ライセンス」の欄があります。</p>
+<figure>
+  <img src="../docs/screenshots/license-settings.png" alt="設定タブ上部のライセンス欄。状態が有効、登録が1/1、キーの下4桁、最終認証の日時、バージョン">
+  <figcaption>認証後の「設定」タブの例。<br>
+  状態: 「有効」 ／ 登録: 「1/1」(1つの端末環境に登録済み) ／ キー: 下4桁だけ表示(それ以外は伏せ字) ／ 最終認証: 最後に確認できた日時 ／ バージョン。<br>
+  その下に「機種変更の手続き(登録を解除)」のボタンがあります。<br>
+  ※ 画像の「認証しました。」の表示は、認証した直後に出る案内です。背景は開発用のテストページです。</figcaption>
+</figure>
+
+<h2>4. 認証で送られる情報</h2>
+<p>認証のとき(および、およそ1日に1回の再確認のとき)に、本ソフトウェアがライセンスサーバーに送る情報は、基本的に次の4つです。</p>
+<ul>
+  <li>ライセンスキー</li>
+  <li>製品ID(どの製品かを区別する番号)</li>
+  <li>インストールID(本ソフトウェアが端末の中でランダムに作った番号)</li>
+  <li>公開鍵(認証に使う鍵の、公開してよい側)</li>
+</ul>
+<p>(再確認や登録解除のときは、サーバーが出した使い捨ての値に対する、端末の「署名」も送られます。「端末が使えない場合の申請」を送るときだけ、入力した状況とご連絡先も送られます。)</p>
+<p>Cookie、パスワード、カード情報、購入の操作の内容、閲覧履歴は送りません。くわしくは「プライバシーポリシー.txt」(ドラフト)をご覧ください。</p>
+
+<h2>5. 認証の再確認とオフラインのとき</h2>
+<ul>
+  <li>認証したあとも、本ソフトウェアは<b>およそ1日に1回</b>、自動でライセンスを確認します。Safari でお店のページを開いているときに行われます。</li>
+  <li>通信できないときは、<b>最大24時間</b>は、そのまま使えます。それを超えると、通信が戻って確認できるまで、使えなくなります(「未認証」の表示になります)。</li>
+  <li>販売開始の直前や、購入の流れの最中は、確認の通信をしないようにしています(購入のお手伝いの動きを遅らせないため)。</li>
+  <li>ライセンスが一時停止・無効になったことが分かった場合は、動作を止めます。分かるまでには、通信できている場合で最長およそ6.5時間かかることがあります(通信できないままの場合は、最大24時間の期限まで使えます)。</li>
+  <li>一時停止や無効が解除された場合は、Safari でお店のページを開いている間に、本ソフトウェアが10分以上の間隔で自動的に確認し直し、<b>キーを入れ直さなくても</b>使える状態に戻ります。もう一度キーを入力して「認証する」を押しても問題ありません。(登録が解除された場合などは、新しい環境として、もう一度キーの入力が必要です。)</li>
+  <li>大事な販売の前日には、通信できる場所で一度 Safari を開いておくと安心です。</li>
+</ul>
+
+<h2>6. 機種変更(無料)</h2>
+<h3>A. 古い iPhone がまだ使えるとき</h3>
+<ol>
+  <li><b>古い iPhone</b>で、Safari で対象のお店のページを開き、パネルの「設定」タブを開きます。</li>
+  <li>一番上の「ライセンス」の欄にある <span class="btn">機種変更の手続き(登録を解除)</span> をタップします。</li>
+  <li>ボタンが「本当に解除する(もう一度タップ)」に変わります。もう一度タップします。(実行中の動作は止まります。)</li>
+  <li>「登録を解除しました。新しい端末でライセンスキーを入力してください。」と出れば完了です。</li>
+  <li><b>新しい iPhone</b>に本ソフトウェアを入れ(「インストール手順.html」)、同じライセンスキーを入力して認証します。</li>
+</ol>
+<div class="box warn">
+  登録の解除は<b>30日に1回まで</b>です。「登録解除は30日に1回までです。急ぎの場合は、お問い合わせください。」と出た場合は、お問い合わせください。<br>
+  古い iPhone では、解除のあと、本ソフトウェアは使えなくなります。
+</div>
+<h3>B. 古い iPhone が使えないとき(紛失・故障など)</h3>
+<ol>
+  <li>新しい iPhone に本ソフトウェアを入れ、ライセンス認証の画面を開きます。</li>
+  <li><span class="btn">端末が使えない場合の申請</span> をタップします。</li>
+  <li>次の欄が出ます。
+    <ul>
+      <li>ライセンスキー(必須)</li>
+      <li>状況(例: 端末を紛失した)</li>
+      <li>ご連絡先(必須。返信を受け取れるメールアドレスなどの連絡先。入力しないと送信できません)</li>
+    </ul>
+  </li>
+  <li><span class="btn">申請を送る</span> をタップします。「申請を受け付けました。内容を確認のうえ、ご連絡します。」と出れば受付済みです。</li>
+  <li>販売者が内容を確認し、連絡します。確認にかかる時間の目安: <span>申請から3営業日以内</span></li>
+  <li>登録がリセットされたら、新しい iPhone でキーを入力して認証します。</li>
+</ol>
+<p>※ 紛失した端末や盗まれた端末が心配なときは、早めにお問い合わせください。連絡先: <span>timo1018t@gmail.com</span></p>
+
+<h2>7. 認証画面のメッセージと対処</h2>
+<p>認証に失敗すると、画面に黄色い案内が出ます。</p>
+<figure>
+  <img src="../docs/screenshots/license-denied.png" alt="「このライセンスは既に別の端末環境で登録されています」と出ている認証画面">
+  <figcaption>認証できなかったときの例。「このライセンスは既に別の端末環境で登録されています。機種変更の場合は登録解除の手続きを行ってください。」と出ています。<br>※ 背景は開発用のテストページです。</figcaption>
+</figure>
+<table>
+  <tr><th>表示されるメッセージ</th><th>意味と対処</th></tr>
+  <tr><td>入力内容を確認してください。</td><td>入力が空、または形式が違います。キーを入れ直してください。</td></tr>
+  <tr><td>ライセンスキーを確認できませんでした。入力ミスがないか確認してください。</td><td>キーが違うか、入力ミスです。0 と O、1 と I などを確認し、前後に空白が入っていないか確認してください。</td></tr>
+  <tr><td>このライセンスは現在ご利用いただけません。お問い合わせください。</td><td>一時停止・無効・返金済みなどの可能性があります。お問い合わせください。一時停止などが解除されたときは、ページを開いている間に自動で確認し直し、使える状態に戻ります。</td></tr>
+  <tr><td>このライセンスは既に別の端末環境で登録されています。機種変更の場合は登録解除の手続きを行ってください。</td><td>同じキーが別の端末環境で登録されています。機種変更なら、古い端末で登録を解除します(第6章)。古い端末が使えない場合は「端末が使えない場合の申請」を送ります。</td></tr>
+  <tr><td>この環境は別のライセンスで登録されています。</td><td>この端末環境では、別のキーがすでに使われています。お問い合わせください。</td></tr>
+  <tr><td>認証の有効期限が切れました。もう一度お試しください。</td><td>もう一度「認証する」をタップしてください。</td></tr>
+  <tr><td>認証に失敗しました。</td><td>もう一度お試しください。続く場合は、お問い合わせください。</td></tr>
+  <tr><td>この環境はまだ登録されていません。ライセンスキーを入力してください。</td><td>キーを入力して認証してください。</td></tr>
+  <tr><td>登録解除は30日に1回までです。急ぎの場合は、お問い合わせください。</td><td>前回の解除から30日たっていません。お問い合わせください。</td></tr>
+  <tr><td>短時間に操作が集中しています。しばらくしてからお試しください。</td><td>少し時間をおいて、もう一度お試しください。</td></tr>
+  <tr><td>サーバーでエラーが発生しました。しばらくしてからお試しください。</td><td>少し時間をおいて、もう一度お試しください。</td></tr>
+</table>
+<p>通信ができていない場合は、通信の状態を確認してから、もう一度お試しください。</p>
+
+<h2>8. 困ったとき</h2>
+<p>お問い合わせの際は、iPhone の機種・iOS のバージョン・本ソフトウェアのバージョン(「使い方」タブ)・出たメッセージを添えてください。ライセンスキーは、他の人が見られる場所には書かないでください。</p>
+<p>お問い合わせ先: <span>timo1018t@gmail.com</span> ／ サポートの期間・範囲: <span>導入とライセンス認証に関するご質問に、購入から14日間、メールで回答します。対象のお店の仕様変更への対応や、購入の成功は保証しません。</span> ／ 返金について: <span>デジタル商品の性質上、購入後の返金はお受けしません(note の返金機能は使いません)。購入前に、対応環境と「できないこと」をご確認ください。</span></p>
+<p class="sub">この画面の手順の実機での確認状況: <span>キーの入力から「認証しました。」までは、iPhone 16 Pro(iOS 27.2.1)で確認しました。登録解除と、通信できない場合の猶予は、実機では未確認です。</span></p>
+</main>
+</body>
+</html>

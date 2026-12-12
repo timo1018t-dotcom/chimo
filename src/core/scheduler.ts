@@ -39,6 +39,18 @@ export function nextSaleTime(now: number, hhmm: string, days: number[]): number 
   return null;
 }
 
+/**
+ * 今日(日本時間)が販売日で、販売開始時刻をすでに過ぎているか。
+ * 過ぎていれば、その時刻(epoch ms)を返す。そうでなければ null。
+ * 「開始」を押したのが販売開始時刻より後のときに、すぐ開始するかどうかの判定に使う。
+ */
+export function saleTimePassedToday(now: number, hhmm: string, days: number[]): number | null {
+  const t = parseTime(hhmm);
+  if (!t || days.length === 0) return null;
+  const at = jstMidnight(now) + (t.h * 60 + t.m) * 60 * 1000;
+  return at <= now && days.includes(jstWeekday(at)) ? at : null;
+}
+
 export function formatCountdown(ms: number): string {
   if (ms <= 0) return '00:00:00';
   const total = Math.floor(ms / 1000);

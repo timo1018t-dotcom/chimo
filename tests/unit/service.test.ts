@@ -26,6 +26,32 @@ describe('start / stop', () => {
     expect(env.alarms.get(ALARM_LEAD)).toBe(JST(2026, 12, 2, 11, 55));
     expect((await store.getFlow())?.step).toBe('watching');
     expect((await store.getLogs()).some((l) => l.event === '待機開始')).toBe(true);
+    expect((await store.getRun()).lastSaleAt).toBeNull(); // 12時前に押したときは、すぐ開始しない
+  });
+
+  it('starting after today\'s sale time begins immediately (lastSaleAt = now) and keeps tomorrow as next', async () => {
+    const { service, store, env } = await liveReady();
+    env.clock.t = JST(2026, 12, 2, 12, 30);
+    expect((await service.handle({ t: 'start', mode: 'live' })).ok).toBe(true);
+    const run = await store.getRun();
+    expect(run).toMatchObject({ running: true, lastSaleAt: JST(2026, 12, 2, 12, 30), nextSaleAt: JST(2026, 12, 3, 12) });
+    expect(env.alarms.get(ALARM_SALE)).toBe(JST(2026, 12, 3, 12));
+    expect((await store.getLogs()).some((l) => l.event.includes('すぐ開始'))).toBe(true);
+  });
+
+  it('starting exactly at the sale time also begins immediately', async () => {
+    const { service, store, env } = await liveReady();
+    env.clock.t = JST(2026, 12, 2, 12);
+    await service.handle({ t: 'start', mode: 'live' });
+    expect((await store.getRun()).lastSaleAt).toBe(JST(2026, 12, 2, 12));
+  });
+
+  it('does not start immediately on a non-sale day', async () => {
+    const { service, store, env } = await liveReady();
+    await store.setSettings({ ...DEFAULT_SETTINGS, saleTime: '12:00', days: [4] }); // 木曜のみ(2026-12-02は水曜)
+    env.clock.t = JST(2026, 12, 2, 13);
+    await service.handle({ t: 'start', mode: 'live' });
+    expect((await store.getRun()).lastSaleAt).toBeNull();
   });
 
   it('demo start only accepts the mock store (never a real shop)', async () => {
@@ -120,6 +146,48 @@ describe('alarms, sleep and restart', () => {
     expect((await store.getRun()).nextSaleAt).toBe(JST(2026, 12, 3, 12));
     expect(env.alarms.has(ALARM_SALE)).toBe(true);
     expect((await store.getRun()).running).toBe(true);
+  });
+
+  it('ページの読み込み中に販売開始の時刻をまたいだ(2分以内)ときは、本来の時刻を販売開始として扱う(以前は何も動かなかった)', async () => {
+    const { service, store, env } = await liveReady();
+    await service.handle({ t: 'start', mode: 'live' });
+    env.alarms.clear(); // ページが読み込み直され、ページ内のタイマーが消えた
+    env.clock.t = JST(2026, 12, 2, 12, 0, 1);
+    await service.restore();
+    const run = await store.getRun();
+    expect(run.lastSaleAt).toBe(JST(2026, 12, 2, 12));
+    expect(run.nextSaleAt).toBe(JST(2026, 12, 3, 12));
+    expect((await store.getLogs()).some((l) => l.event.startsWith('販売開始時刻(ページの読み込み中に過ぎたため'))).toBe(true);
+    expect(env.notifications.some((n) => n.title.includes('過ぎて'))).toBe(false);
+  });
+
+  it('同時に届いた記録と状態の更新が、互いに消し合わない(実機で、ログの行が抜けていた)', async () => {
+    const { service, store } = await liveReady();
+    await service.handle({ t: 'start', mode: 'live' });
+    const log = (event: string) => ({ product: 'p', event, state: 'diag' });
+    await Promise.all([
+      service.handle({ t: 'flow', patch: {}, log: log('a') }),
+      service.handle({ t: 'flow', patch: { cartAttempted: true }, log: log('b') }),
+      service.handle({ t: 'flow', patch: {}, log: log('c') }),
+      store.addLog(log('d'), 1),
+      service.handle({ t: 'flow', patch: {}, status: 'in_stock', log: log('e') }),
+    ]);
+    const events = (await store.getLogs()).map((l) => l.event);
+    for (const e of ['a', 'b', 'c', 'd', 'e']) expect(events).toContain(e);
+    expect((await store.getFlow())?.cartAttempted).toBe(true);
+    expect((await store.getRun()).status).toBe('in_stock');
+  });
+
+  it('cartAttempted は false を送っても戻らない。releaseAttempt のときだけ戻る', async () => {
+    const { service, store } = await liveReady();
+    await service.handle({ t: 'start', mode: 'live' });
+    await service.handle({ t: 'flow', patch: { cartAttempted: true } });
+    await service.handle({ t: 'flow', patch: { cartAttempted: false } });
+    expect((await store.getFlow())?.cartAttempted).toBe(true);
+    await service.handle({ t: 'flow', patch: { releaseAttempt: true } });
+    const flow = (await store.getFlow())!;
+    expect(flow.cartAttempted).toBe(false);
+    expect('releaseAttempt' in flow).toBe(false); // 保存される状態には入れない
   });
 
   it('restore after a Chrome restart recreates missing alarms from storage', async () => {

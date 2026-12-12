@@ -126,8 +126,9 @@ export function decide(input: DecideInput): FlowAction {
 
     if (fl.cartAttempted) {
       // クリック済み。二重にカート追加はしない。反映を待つ。
+      // チェックアウトへ直行せず、必ずカートページで中身(商品・数量)を確認する
       if (sn.cartQuantity !== undefined && sn.cartQuantity >= 1 && caps.autoCheckout)
-        return { type: 'gotoCheckout' };
+        return { type: 'gotoCart' };
       return wait('cart_pending');
     }
 

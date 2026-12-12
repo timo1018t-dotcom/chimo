@@ -1,0 +1,37 @@
+# Stock Assist ライセンス認証サーバー (Cloudflare Workers + D1)
+# 詳しい手順は docs/DEPLOYMENT_GUIDE.md を参照。
+name = "assist-license"
+main = "../src/license/server/worker.ts"
+compatibility_date = "2025-09-01"
+# 公開するのは workers.dev の本番ホスト名だけにする。プレビューURL(バージョンごとの別ホスト名)は、Access で保護するホスト名の抜け道になるため無効にする。
+workers_dev = true
+preview_urls = false
+
+# 管理画面(/admin)と管理API(/api/v1/admin/*)は Cloudflare Access で保護する(設定は DEPLOYMENT_GUIDE.md)。
+# ACCESS_TEAM_DOMAIN / ACCESS_AUD は秘密ではないので vars に書いてよい。未設定のままだと管理画面は誰も開けない(安全側)。
+[vars]
+# 2026-12-03 に Cloudflare Access(アプリ「assist-license admin」)を設定。どちらも公開してよい値(秘密ではない)。
+ACCESS_TEAM_DOMAIN = "calm-resonance-2a8e.cloudflareaccess.com"
+ACCESS_AUD = "614cdbfdf4d9350b54db808cc299281cf93ac8fd0ee759079bf41d49395a44d8"
+
+# 毎日 03:17(日本時間)に、保存期間(180日)を過ぎた記録を削除する(Cron Triggers は無料プランで使える)
+[triggers]
+crons = ["17 18 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "assist-license"
+# 本番の D1(2026-12-03 に `wrangler d1 create assist-license` で作成。秘密ではない)。
+# ローカル検証(wrangler dev --local)は、この ID のローカル DB を新規に作る(初回は migrations apply --local が必要)。
+database_id = "6b3b6f8c-9e5c-4f7e-9e12-d1b2b1a56aab"
+migrations_dir = "migrations"
+
+# 秘密の値は wrangler secret で登録する(コード・リポジトリには入れない):
+#   SIGNING_KEY_JWK : 署名用の秘密鍵(scripts/license-keys.mjs が作る signing-private.jwk.json の中身)
+#   PEPPER          : ハッシュ用のペッパー(同 pepper.txt の中身)
+
+
+# 自動更新のスクリプトの置き場所(v1.5.4)。public/dl/ のファイルだけを、そのまま配る(だれでも取れる。所有者の判断 2026-12-12)。
+# それ以外の道(API・管理画面)は、これまでどおり Worker が処理する。
+[assets]
+directory = "./public"

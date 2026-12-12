@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Assist Mobile インストール手順</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif; color: #1f2430; line-height: 1.8; font-size: 15px; margin: 0; background: #f4f4f8; }
+  main { max-width: 800px; margin: 0 auto; padding: 24px 20px 48px; background: #fff; }
+  h1 { font-size: 26px; margin: 0 0 4px; color: #4b2db0; }
+  h2 { font-size: 20px; margin: 32px 0 8px; padding: 4px 0 4px 10px; border-left: 6px solid #7c3aed; break-after: avoid; }
+  h3 { font-size: 16px; margin: 20px 0 4px; break-after: avoid; }
+  .sub { color: #5b6070; margin: 0 0 16px; }
+  .box { border: 1px solid #d5d7e0; border-radius: 8px; padding: 10px 14px; margin: 12px 0; background: #fafaff; break-inside: avoid; }
+  .warn { border-color: #e2b340; background: #fff7e0; }
+  .todo { border-color: #c0392b; background: #fdecea; }
+  ol, ul { padding-left: 1.4em; }
+  li { margin: 4px 0; }
+  figure { margin: 12px 0; text-align: center; break-inside: avoid; }
+  figure img { width: 250px; max-width: 100%; height: auto; border: 1px solid #c9ccd6; border-radius: 8px; }
+  figcaption { font-size: 13px; color: #5b6070; margin-top: 4px; text-align: left; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid #c9ccd6; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #eef; }
+  .btn { display: inline-block; padding: 0 8px; border: 1px solid #7c3aed; border-radius: 6px; color: #4b2db0; background: #f5f0ff; font-weight: 600; }
+  .ph { background: #ffe5e2; color: #a01c10; font-weight: 600; }
+  @media print { body { background: #fff; font-size: 11pt; } main { max-width: none; padding: 0; } figure img { width: 55mm; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Stock Assist Mobile インストール手順</h1>
+<p class="sub">バージョン 1.5.6 ／ 所要時間の目安: <span>実機での所要時間は、測っていません</span></p>
+
+<div class="box warn">
+  <b>はじめに確認してください</b>
+  <ul>
+    <li>これは非公式のツールです。対象のお店(MellojoyJapan)とは関係がありません。</li>
+    <li>購入の成功は保証できません。支払いの確定は、必ずご自身で行います。</li>
+    <li>対応は iPhone + Safari + Userscripts アプリだけです。Android、iPad、Safari 以外のブラウザは対応していません。</li>
+  </ul>
+</div>
+
+<div class="box">
+  <b>実機確認の状況:</b> <span>iPhone 16 Pro(iOS 27.2.1)で、この流れで導入・認証できることを確認しました(2026-12-03)。</span><br>
+  ほかの機種・iOS では、未確認です。iOS の設定画面の表記は、iOS のバージョンで違うことがあります。違う場合は、近い名前の項目を探してください。
+</div>
+
+<h2>1. 必要なもの</h2>
+<table>
+  <tr><th>もの</th><th>説明</th></tr>
+  <tr><td>iPhone</td><td>iOS 15.1 以上と表記しています。(Userscripts の公式説明では 15.1 以上、App Store のページでは 15.0 以上と表示されており、表記が一致していません。)<br>実機で確認した iOS のバージョン: <span>iOS 27.2.1(iPhone 16 Pro)</span></td></tr>
+  <tr><td>Safari</td><td>iPhone に最初から入っているブラウザです。</td></tr>
+  <tr><td>Userscripts アプリ</td><td>App Store の無料アプリ(開発者: Justin Wasack)。Safari に「スクリプトを動かす機能」を足すアプリです。</td></tr>
+  <tr><td>製品ファイル(ZIP)</td><td>note の記事からダウンロードします。中に、本体の <span>StockAssist-Mobile.user.js</span> が入っています。</td></tr>
+  <tr><td>インターネット接続</td><td>導入とライセンス認証に使います。</td></tr>
+</table>
+
+<h2>2. 手順</h2>
+
+<h3>手順1. 製品ファイル(ZIP)を iPhone に入れる</h3>
+<ol>
+  <li>iPhone の Safari で note の記事を開き、製品ファイル(ZIP)をダウンロードします。</li>
+  <li>iPhone の「ファイル」アプリを開き、ダウンロードした ZIP をタップします。自動で展開されます。</li>
+  <li>展開されたフォルダの中に、<span>StockAssist-Mobile.user.js</span> があることを確認します。</li>
+</ol>
+<p>パソコンでダウンロードした場合は、AirDrop、iCloud Drive、メール添付など、どの方法で iPhone に送ってもかまいません。</p>
+
+<h3>手順2. Userscripts アプリを入れる</h3>
+<ol>
+  <li>App Store で「Userscripts」を検索し、開発者が Justin Wasack のアプリをインストールします。</li>
+  <li>インストールしたら、一度アプリを開きます。</li>
+</ol>
+
+<h3>手順3. スクリプトを入れるフォルダを決める</h3>
+<ol>
+  <li>Userscripts アプリの案内に従い、スクリプト用のフォルダを設定します(例: iCloud Drive の中のフォルダ)。</li>
+</ol>
+
+<h3>手順4. 本体ファイルをそのフォルダに移す</h3>
+<ol>
+  <li>「ファイル」アプリで、展開した <span>StockAssist-Mobile.user.js</span> を長押しして、手順3 で決めたフォルダへ移動します。</li>
+  <li>Userscripts アプリを開き直すと、ファイルが一覧に出ることがあります。</li>
+</ol>
+<div class="box">
+  Userscripts の公式説明には、「外でファイルを置き換えたときは、アプリの画面(ポップアップ)を開くまで反映されない」「iCloud の同期は遅れることがある」と書かれています。置いたのに出ないときは、少し待って、Userscripts を開き直してください。
+</div>
+
+<h3>手順5. Safari で Userscripts をオンにする</h3>
+<ol>
+  <li>iPhone の「設定」アプリ → 「Safari」 → 「機能拡張」 → 「Userscripts」を開き、オンにします。</li>
+  <li>対象のお店(mellojoyjapan.com)への許可は「常に許可」にします。</li>
+</ol>
+<p>iOS のバージョンで、設定アプリの中の場所が違うことがあります。「Safari の機能拡張」を探してください。</p>
+
+<h3>手順6. 対象のお店のページを開く</h3>
+<ol>
+  <li>Safari で、対象のお店 <b>https://www.mellojoyjapan.com/</b> を開きます。</li>
+  <li>画面の下のほうに「Stock Assist Mobile」のパネルが出れば、導入は成功です。</li>
+</ol>
+
+<figure>
+  <img src="../docs/screenshots/app-iphone-tutorial.png" alt="はじめて開いたときの画面。「Stock Assist へようこそ」の説明が出ている">
+  <figcaption>はじめて開いたときの画面の例。「Stock Assist へようこそ」という説明が出ます。「次へ」で進み、最後の「はじめる」で閉じます。「スキップ」でも閉じられます。<br>※ PC のブラウザ(iPhone と同じ大きさの画面)で撮った画像です。背景は開発用のテストページで、実際の Safari では周りの表示が違います。</figcaption>
+</figure>
+
+<figure>
+  <img src="../docs/screenshots/license-gate.png" alt="ライセンス認証の画面">
+  <figcaption>ライセンスキーを入力する画面の例。次の「ライセンス認証マニュアル」へ進んでください。</figcaption>
+</figure>
+<p>説明を閉じたあと、まだ認証していない場合は、上のような「ライセンス認証」の画面が出ます。ライセンスキーの申請と入力は、<b>「ライセンス認証マニュアル.html」</b>をご覧ください。</p>
+
+<h2>3. パネルが出ないとき</h2>
+<ol>
+  <li>対象のお店のページを Safari で開いていますか。(本ツールは対象のお店のページで動きます。)</li>
+  <li>設定アプリで、Safari の機能拡張 Userscripts がオンになっていますか。</li>
+  <li>Safari のアドレスバー左の「ぁあ」をタップ → 「機能拡張を管理」 → Userscripts がオンか確認します。</li>
+  <li>対象のお店へのアクセス許可が「常に許可」になっていますか。</li>
+  <li>本体ファイルは、Userscripts で決めたフォルダの中にありますか。</li>
+  <li>Userscripts アプリを開き直し、Safari のページを読み込み直します。</li>
+</ol>
+<p>それでも出ない場合は、iPhone の機種、iOS のバージョン、どこまで進んだかを添えて、お問い合わせください。(お問い合わせ先: <span>timo1018t@gmail.com</span> ／ サポートの範囲: <span>導入とライセンス認証に関するご質問に、購入から14日間、メールで回答します。対象のお店の仕様変更への対応や、購入の成功は保証しません。</span>)</p>
+
+<h2>4. 更新するとき</h2>
+<ol>
+  <li>note の記事から、新しいバージョンのファイルをダウンロードします。</li>
+  <li>Userscripts のフォルダの中の古い .user.js を、新しいファイルに差し替えます。</li>
+  <li>Safari で対象のお店のページを開き、パネルの「使い方」タブでバージョンを確認します。</li>
+</ol>
+<p>設定は引き継がれます。更新の内容は「更新履歴.txt」に書いてあります。</p>
+
+<h2>5. 削除するとき</h2>
+<p>Userscripts のフォルダから、本体ファイル(.user.js)を削除してください。なお、機種変更のときは、削除する前に、ライセンスの登録を解除してください(「ライセンス認証マニュアル.html」を参照)。</p>
+
+<h2>6. 大切な注意(もう一度)</h2>
+<ul>
+  <li>Safari を開いたまま、画面を点けておいてください。画面ロック・他のアプリ・別タブにいる間は、動作を保証できません。</li>
+  <li>CAPTCHA、購入数量の制限、順番待ち、アクセス制限は回避しません。</li>
+  <li>「自動購入」は、設定でオンにしたときだけ動きます(既定はオフ)。お店の利用規約は自動の操作を認めていないため、規約に反する使い方になることがあります。確認と責任はご自身にあります。支払いの確定は、必ずご自身で行います。</li>
+  <li>お店の利用規約を守ってご利用ください。</li>
+</ul>
+</main>
+</body>
+</html>

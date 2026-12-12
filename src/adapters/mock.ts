@@ -9,6 +9,8 @@ import type { SiteAdapter } from './types';
  * data-sa-* 属性とID を別名にする。その場合 parse() は stock: 'unknown' を返す。
  */
 export const MOCK_PATH_PREFIX = '/mock-store/';
+/** アプリ内デモの仮想ホスト名。".invalid" は予約済みで実在せず、名前解決もされない。 */
+export const DEMO_HOST = 'demo.stock-assist.invalid';
 
 const PAGE_KINDS = ['product', 'cart', 'checkout', 'queue', 'payment', 'login', 'blocked', 'error'] as const;
 
@@ -25,6 +27,7 @@ export const MockStoreAdapter: SiteAdapter = {
   capabilities: { autoMonitor: true, autoCart: true, autoCheckout: true },
 
   matches(url) {
+    if (url.protocol === 'https:' && url.hostname === DEMO_HOST) return url.pathname.startsWith(MOCK_PATH_PREFIX);
     return url.protocol === 'chrome-extension:' && url.pathname.startsWith(MOCK_PATH_PREFIX);
   },
 
@@ -76,6 +79,10 @@ export const MockStoreAdapter: SiteAdapter = {
     if (qty) qty.value = String(quantity);
     btn.click();
     return true;
+  },
+
+  cartUrl(url) {
+    return new URL('cart.html', url).toString();
   },
 
   checkoutUrl(url) {

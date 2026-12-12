@@ -1,24 +1,47 @@
 {
   "name": "stock-assist",
-  "version": "1.0.0",
+  "version": "1.5.6",
+  "storeVersions": {
+    "chiikawa": "1.1.0"
+  },
   "private": true,
   "type": "module",
-  "description": "Stock Assist - Chrome extension for assisting purchases of limited-stock items (non-official).",
+  "description": "Stock Assist - 限定商品の購入支援ツール(非公式)。iPhone向けユーザースクリプト(優先)とPC向けChrome拡張。",
   "license": "UNLICENSED",
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "bench": "node scripts/bench.mjs",
-    "package": "node scripts/package.mjs"
+    "bench": "playwright test -c playwright.bench.config.ts",
+    "build:mobile": "node scripts/build-mobile.mjs release --dev && node scripts/build-mobile.mjs release --devlic && node scripts/build-mobile.mjs poc && node scripts/build-mobile.mjs poc --dev && node scripts/build-mobile.mjs licensecheck --dev",
+    "build:mobile:chiikawa": "node scripts/build-mobile.mjs release --dev --store=chiikawa && node scripts/build-mobile.mjs release --devlic --store=chiikawa",
+    "test:mobile": "playwright test -c playwright.mobile.config.ts",
+    "build:release": "node scripts/build-mobile.mjs release",
+    "build:release:chiikawa": "node scripts/build-mobile.mjs release --store=chiikawa",
+    "license:keys": "node scripts/license-keys.mjs license-secrets",
+    "package:mobile": "node scripts/package-mobile.mjs",
+    "package:verify": "node scripts/build-mobile.mjs release --verify && node scripts/build-mobile.mjs licensecheck && node scripts/package-verify.mjs",
+    "pdf": "node scripts/make-pdf.mjs",
+    "security:scan": "node scripts/security-scan.mjs dist-mobile/StockAssist-Mobile.devlic.user.js dist-mobile/StockAssist-Mobile.user.js",
+    "security:scan:chiikawa": "node scripts/security-scan.mjs --store=chiikawa dist-mobile/StockAssist-Mobile-Chiikawa.devlic.user.js dist-mobile/StockAssist-Mobile-Chiikawa.user.js",
+    "release:all": "node scripts/make-release.mjs",
+    "placeholders": "node scripts/list-placeholders.mjs",
+    "verify:deployment": "node scripts/verify-deployment.mjs",
+    "note:paste": "node scripts/make-note-paste.mjs",
+    "note:assets": "node scripts/make-note-assets.mjs",
+    "test:prod": "vitest run -c vitest.prod.config.ts",
+    "license:issue": "node scripts/issue-license.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@types/chrome": "^0.3.9",
+    "@types/node": "^26.6.11",
+    "javascript-obfuscator": "^5.11.0",
     "jsdom": "^31.0.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
   }
 }

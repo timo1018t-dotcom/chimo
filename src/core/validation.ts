@@ -1,4 +1,6 @@
-import type { Product, Settings } from '../types';
+import { findAdapter } from '../adapters';
+import { parseKeywordLines } from './text';
+import type { Product, ProductItem, Settings } from '../types';
 import { parseTime } from './scheduler';
 
 export interface ValidationResult {
@@ -52,7 +54,7 @@ export function isDuplicate(candidate: Pick<Product, 'id' | 'url'>, existing: Pr
 }
 
 export function validateProduct(
-  p: Pick<Product, 'id' | 'url' | 'name' | 'quantity' | 'maxPrice'>,
+  p: Pick<Product, 'id' | 'url' | 'name' | 'quantity' | 'maxPrice'> & Partial<Pick<Product, 'titleKeyword' | 'optionKeywords' | 'items'>>,
   existing: Product[],
   extensionOrigin?: string,
 ): ValidationResult {
@@ -60,13 +62,69 @@ export function validateProduct(
   const urlErr = validateUrl(p.url, extensionOrigin);
   if (urlErr) errors['url'] = urlErr;
   else if (isDuplicate(p, existing)) errors['url'] = 'このURLはすでに登録されています';
+  else {
+    // 対応しているお店では、商品ページのURLだけを登録できる(トップページや一覧ページでは、在庫を読み取れず、何も起きない)
+    const adapter = findAdapter(p.url);
+    if (adapter && adapter.id !== 'mock-store' && !(p.titleKeyword ?? '').trim()) {
+      try {
+        if (adapter.productKey(new URL(p.url)) === null)
+          errors['url'] =
+            'お店のトップページのURLを入れるときは、下の「商品名」も入れてください(商品名を含む商品を、一覧から探して開きます)。商品ページのURLなら、商品名は空でも使えます';
+      } catch {
+        /* URLの形式エラーは上で出ている */
+      }
+    }
+  }
+  const tk = parseKeywordLines(p.titleKeyword ?? '');
+  if (tk.some((k) => k.length > 60)) errors['titleKeyword'] = '商品名は、1行60文字以内にしてください';
+  if ((p.optionKeywords ?? []).some((k) => k.length > 60)) errors['optionKeywords'] = '種類のキーワードは1つ60文字以内にしてください';
   if (!p.name.trim()) errors['name'] = '商品名を入力してください';
   else if (p.name.length > 80) errors['name'] = '商品名は80文字以内にしてください';
   if (!Number.isInteger(p.quantity) || p.quantity < 1 || p.quantity > 99)
     errors['quantity'] = '数量は1〜99の整数で入力してください';
   if (p.maxPrice !== null && (!Number.isFinite(p.maxPrice) || p.maxPrice < 1 || p.maxPrice > 10_000_000))
     errors['maxPrice'] = '価格上限は1以上の数値で入力してください(空欄なら上限なし)';
+  if (p.items !== undefined && !errors['url']) {
+    const e = validateItems(p.items, p.url, extensionOrigin);
+    if (e) errors['items'] = e;
+  }
   return { ok: Object.keys(errors).length === 0, errors };
+}
+
+/** 複数のアイテムの上限 */
+export const MAX_ITEMS = 10;
+
+/**
+ * 複数のアイテム(2つ以上)の確認。問題があれば、利用者に見せる説明を返す。
+ * 商品ページのURLは、登録したお店と同じお店の商品ページだけ。一覧ページを読まないお店(ちいかわマーケット)は、すべてのアイテムに商品ページのURLが必要。
+ */
+export function validateItems(items: ProductItem[], shopUrl: string, extensionOrigin?: string): string | null {
+  if (!Array.isArray(items) || items.length < 2) return 'アイテムは2つ以上のときだけ登録できます';
+  if (items.length > MAX_ITEMS) return `アイテムは${MAX_ITEMS}個までです`;
+  const shop = findAdapter(shopUrl);
+  for (const [i, it] of items.entries()) {
+    const no = `${i + 1}つ目のアイテム`;
+    const kws = parseKeywordLines(it?.keyword ?? '');
+    if (kws.some((k) => k.length > 60)) return `${no}: 商品名は、1行60文字以内にしてください`;
+    if (!Array.isArray(it?.detail) || it.detail.length > 10 || it.detail.some((d) => typeof d !== 'string' || d.length > 60)) return `${no}: 詳細は10個まで・1つ60文字以内にしてください`;
+    if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > 99) return `${no}: 個数は1〜99の整数で入力してください`;
+    let isProductPage = false;
+    if (it.url !== undefined && it.url !== '') {
+      const ue = validateUrl(it.url, extensionOrigin);
+      if (ue) return `${no}: ${ue}`;
+      const a = findAdapter(it.url);
+      if (!a || !shop || a.id !== shop.id) return `${no}: 商品ページのURLは、上で登録したお店の商品ページにしてください`;
+      try {
+        isProductPage = a.productKey(new URL(it.url)) !== null;
+      } catch {
+        isProductPage = false;
+      }
+      if (!isProductPage) return `${no}: 商品ページのURLを入れてください(一覧ページのURLは、いちばん上のURLの欄へ)`;
+    }
+    if (!isProductPage && kws.length === 0) return `${no}: 商品名か、商品ページのURLを入れてください`;
+    if (!isProductPage && shop?.fastPath?.productOnly) return `${no}: このお店では、どのアイテムにも商品ページのURLが必要です(商品ページを開いて「いま開いている商品ページをアイテムに追加」)`;
+  }
+  return null;
 }
 
 export function validateSettings(s: Settings): ValidationResult {
@@ -92,6 +150,8 @@ export function parseImport(json: string): { settings: Settings; product: Produc
       notifyLead: s.notifyLead !== false,
       notifyStock: s.notifyStock !== false,
       soundEnabled: s.soundEnabled !== false,
+      // 設定ファイルの読み込みで、自動購入が勝手にオンにならないよう、明示的に true のときだけ有効にする
+      autoPurchase: s.autoPurchase === true,
     };
     if (!validateSettings(settings).ok) return null;
     let product: Product | null = null;
@@ -104,6 +164,10 @@ export function parseImport(json: string): { settings: Settings; product: Produc
         quantity: Number(p.quantity ?? 1),
         maxPrice: p.maxPrice === null || p.maxPrice === undefined ? null : Number(p.maxPrice),
         enabled: p.enabled !== false,
+        ...(typeof p.titleKeyword === 'string' && parseKeywordLines(p.titleKeyword).length > 0 ? { titleKeyword: parseKeywordLines(p.titleKeyword).map((k) => k.slice(0, 60)).join('\n') } : {}),
+        ...(Array.isArray(p.optionKeywords) && p.optionKeywords.length > 0
+          ? { optionKeywords: p.optionKeywords.map((k) => String(k).trim().slice(0, 60)).filter(Boolean).slice(0, 10) }
+          : {}),
       };
     }
     return { settings, product };

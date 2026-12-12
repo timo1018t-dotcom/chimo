@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { lintPost } from '../src/lint.ts';
+import { xWeightedLength } from '../src/text.ts';
+import { PRODUCTS } from '../src/products.ts';
+import { approvalHash, renderPost } from '../src/bank.ts';
+
+const product = { allowedLinkHosts: ['note.com'], adLabel: null as string | null };
+const lint = (body: string, opts: { platform?: 'threads' | 'x'; template?: boolean; p?: { allowedLinkHosts: string[]; adLabel: string | null; lintOff?: string[] } } = {}) =>
+  lintPost(body, { platform: opts.platform ?? 'threads', product: opts.p ?? product, template: opts.template ?? false });
+const rules = (r: ReturnType<typeof lintPost>) => r.issues.map((i) => i.rule);
+const BASE = 'これは安全な文面の頭です。';
+
+describe('リンター: 通る文面', () => {
+  it('事実だけの文面は通る(免責の文言がなくても止めない)', () => {
+    expect(lint('iPhoneのSafariで動く購入アシストです。販売開始までのカウントダウンを表示します。').ok).toBe(true);
+  });
+  it('店の名前・短い宣伝文・感嘆符(1つ)は通る', () => {
+    expect(lint('iPhoneのSafariで動くメロジョイ購入ツールをnoteで販売しています！\nhttps://note.com/x').ok).toBe(true);
+    expect(lint('iPhoneのSafariで動くMellojoyJapan向けの購入ツールです！').ok).toBe(true);
+  });
+  it('実装済みの機能(自動購入・自動でカート・チェックアウトを開く・高速モード)は書ける', () => {
+    expect(lint('販売開始に合わせて、自動で商品を探して、その商品だけのチェックアウト画面を開きます！').ok).toBe(true);
+    expect(lint('設定でオンにすると、自動購入でカートに入れて、チェックアウト画面まで進みます。支払いの確定は自分で行います。').ok).toBe(true);
+    expect(lint('販売開始から20秒は高速モードで、お店の一覧を約0.2秒ごとに確認します。').ok).toBe(true);
+  });
+  it('打ち消しの文(画面ロック中の動作は約束しません など)は通る', () => {
+    expect(lint('画面ロック中の動作は約束しません。CAPTCHAも回避しません。').ok).toBe(true);
+  });
+});
+
+describe('リンター: 成功の保証・断定(残す)', () => {
+  it.each(['必ず買えます。', '確実に買えるツールです。', '成功率100%です。', '絶対に買える。', '購入を保証します。', '買えることを約束します。'])('%s は落ちる', (s) => {
+    const r = lint(BASE + s);
+    expect(r.ok).toBe(false);
+    expect(rules(r)).toContain('guarantee');
+  });
+});
+
+describe('リンター: あおり・誇張・実績の誇示(残す)', () => {
+  it.each([
+    ['今すぐ購入してください。', 'urgency'],
+    ['残りわずかです。', 'urgency'],
+    ['先着10名限定です。', 'urgency'],
+    ['激安です。', 'price_hype'],
+    ['すでに100本売れています。', 'sales_brag'],
+    ['売上は月50万円です。', 'sales_brag'],
+    ['大人気のツールです。', 'sales_brag'],
+    ['最強の購入ツールです。', 'superlative'],
+    ['業界初の機能です。', 'superlative'],
+    ['他のツールより最速です。', 'superlative'],
+  ])('%s は落ちる', (s, rule) => {
+    expect(rules(lint(BASE + s))).toContain(rule);
+  });
+});
+
+describe('リンター: 公式・提携を装う表現(残す)', () => {
+  it.each(['Mellojoy公式のツールです。', '公式パートナーです。', '店と提携しています。', '公認のツールです。', 'MellojoyJapanも推奨しています。'])('%s は落ちる', (s) => {
+    expect(lint(BASE + s).ok).toBe(false);
+  });
+  it('店の名前だけなら、止めない。「非公式」も通る', () => {
+    expect(lint('メロジョイで使うツールです。' + BASE).ok).toBe(true);
+    expect(rules(lint('非公式のツールです。' + BASE))).not.toContain('affiliation');
+  });
+});
+
+describe('リンター: 実装していないこと・未確認の内容(残す)', () => {
+  it.each([
+    '画面ロック中でも動きます。', 'Androidにも対応しています。', '通知音でお知らせします。',
+    'パソコン不要で導入できます。', '在庫を自動で検知します。', 'CAPTCHAを回避します。',
+    '決済をおまかせできます。', '支払いを代行します。',
+  ])('%s は落ちる', (s) => {
+    expect(lint(BASE + s).ok).toBe(false);
+  });
+});
+
+describe('リンター: 免責の必須チェックは廃止(2026-12-12 の仕様変更)', () => {
+  it('「非公式」「保証しません」「関係ありません」がなくても、それだけでは止めない', () => {
+    const r = lint('メロジョイ購入ツール、noteで販売中です！iPhoneのSafariで動きます。');
+    expect(rules(r)).not.toContain('disclose_unofficial');
+    expect(rules(r)).not.toContain('disclose_no_guarantee');
+    expect(rules(r)).not.toContain('store_unrelated');
+    expect(r.ok).toBe(true);
+  });
+  it('広告表示(adLabel)を設定したときだけ、先頭の表示を検査する', () => {
+    const withLabel = { allowedLinkHosts: ['note.com'], adLabel: '【PR】' };
+    expect(rules(lint(BASE, { p: withLabel }))).toContain('ad_label');
+    expect(lint('【PR】' + BASE + 'もう少し長い文にします。', { p: withLabel }).ok).toBe(true);
+    expect(lint(BASE + 'もう少し長い文にします。').ok).toBe(true); // adLabel なしなら、先頭の表示は要らない
+  });
+  it('ルールの個別の停止(lintOff)は、指定したルールだけ止める', () => {
+    const off = { allowedLinkHosts: ['note.com'], adLabel: null, lintOff: ['emphasis'] };
+    expect(lint(BASE + 'すごいです！！', { p: off }).ok).toBe(true);
+    expect(rules(lint(BASE + 'すごいです！！'))).toContain('emphasis');
+    expect(rules(lint('必ず買えます。' + BASE, { p: off }))).toContain('guarantee');
+  });
+});
+
+describe('リンター: リンク・形式', () => {
+  it('許可したドメイン以外・短縮URL・http は落ちる', () => {
+    expect(rules(lint(BASE + 'https://example.com/x'))).toContain('link_host');
+    expect(rules(lint('これは安全な文面の頭です。https://bit.ly/abc'))).toContain('link_shortener');
+    expect(rules(lint('これは安全な文面の頭です。http://note.com/x'))).toContain('link_https');
+    expect(lint('これは安全な文面の頭です。https://note.com/abc/n/n123').ok).toBe(true);
+  });
+  it('メンション・フォロー依頼・連続の!は落ちる', () => {
+    expect(rules(lint('これは安全な文面の頭です。@someone どうぞ'))).toContain('mention');
+    expect(rules(lint('これは安全な文面の頭です。フォローしてください'))).toContain('engagement');
+    expect(rules(lint('これは安全な文面の頭です!!'))).toContain('emphasis');
+  });
+  it('置き換えられていないプレースホルダーは落ちる', () => {
+    expect(rules(lint('これは安全な文面の頭です。{link}'))).toContain('placeholder_unresolved');
+    expect(rules(lint('これは安全な文面の頭です。{foo}', { template: true }))).toContain('placeholder_unknown');
+  });
+  it('Xの文字数: 全角は2・URLは23。280を超えると落ちる', () => {
+    expect(xWeightedLength('あa')).toBe(3);
+    expect(xWeightedLength('https://note.com/very/long/path/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')).toBe(23);
+    expect(rules(lint('あ'.repeat(150), { platform: 'x' }))).toContain('length_x');
+    expect(rules(lint('あ'.repeat(150), { platform: 'threads' }))).not.toContain('length_threads');
+    expect(rules(lint('あ'.repeat(520), { platform: 'threads' }))).toContain('length_threads');
+  });
+});
+
+describe('投稿バンク案(products/*.json)', () => {
+  const p = PRODUCTS[0];
+  it('10〜20本ある', () => { expect(p.bank.length).toBeGreaterThanOrEqual(10); expect(p.bank.length).toBeLessThanOrEqual(20); });
+  it('IDは重複せず、文面も重複しない', () => {
+    expect(new Set(p.bank.map((b) => b.id)).size).toBe(p.bank.length);
+    expect(new Set(p.bank.map((b) => b.text)).size).toBe(p.bank.length);
+  });
+  it('対象のプラットフォームごとに、全部リンターを通る(置き換え後)', () => {
+    for (const post of p.bank) {
+      const r = renderPost(post, p, { allowPlaceholderLink: true })!;
+      for (const pl of post.platforms) {
+        const res = lintPost(r.text, { platform: pl, product: p, template: false });
+        expect(res.issues, `${post.id} [${pl}]`).toEqual([]);
+      }
+    }
+  });
+  it('Xの対象は、日本語でも280(重み付き)に収まる文面が複数ある', () => {
+    expect(p.bank.filter((b) => b.platforms.includes('x')).length).toBeGreaterThanOrEqual(8);
+  });
+  it('価格は販売条件(docs/sales-conditions.json)と一致する', () => {
+    const sc = JSON.parse(readFileSync(new URL('../../docs/sales-conditions.json', import.meta.url), 'utf8'));
+    // 販売条件の文字列には変更メモが付くことがあるので、金額(例: 1,980)だけを比べる
+    expect(p.price.match(/[\d,]+(?=円)/)?.[0]).toBe(String(sc.price).match(/[\d,]+(?=円)/)?.[0]);
+  });
+  it('承認ずみの文面は、いまの文面と一致している(承認後に文面を変えると、承認が無効になる)', async () => {
+    for (const b of p.bank) if (b.approvedHash) expect(b.approvedHash, b.id).toBe(await approvalHash(b));
+  });
+});

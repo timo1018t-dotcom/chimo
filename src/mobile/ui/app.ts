@@ -1,0 +1,1183 @@
+import { findAdapter } from '../../adapters';
+import { PROFILE } from '../../core/profile';
+import { ERROR_GUIDE } from '../../core/errors';
+import { deriveProductName, parseKeywordLines } from '../../core/text';
+import { formatCountdown, toJst } from '../../core/scheduler';
+import { statusView, type StatusView } from '../../core/status';
+import { MAX_ITEMS, validateProduct, validateSettings } from '../../core/validation';
+import { Controller, type Progress } from '../../content/controller';
+import type { LogEntry, Product, ProductItem, Settings } from '../../types';
+import type { AppState } from '../../types/messages';
+import type { MockCfg } from '../demo/mockStore';
+import { SCENARIOS, startDemo, type DemoSession, type Scenario } from '../demo/session';
+import type { Feedback } from '../notifications/feedback';
+import { createRuntime, type Notice, type Runtime } from '../runtime/runtime';
+import { migrate } from '../runtime/migrate';
+import type { Kv } from '../storage/kv';
+import type { LicenseClient, LicenseStatus } from '../../license/client/client';
+import { CSS } from './styles';
+import { FREE_QUANTITY, FREE_TOP_URL, PAID_PURCHASE_URL, type Tier } from '../../core/tier';
+
+type Screen = 'main' | 'settings' | 'logs' | 'about';
+/** 設定画面の、2つ目以降のアイテムの入力欄の内容 */
+interface ItemRow {
+  keyword: string;
+  detail: string;
+  quantity: string;
+  url: string;
+}
+
+export const CHANGELOG = [
+  { v: '1.5.6', note: '無料版を追加(ライセンス未認証のときは無料版。トップページに新しく出た商品を1個。商品名・種類・個数・複数の商品・URLの指定は有料版)。キーを入れると、その場で有料版。' },
+  { v: '1.5.5', note: '自動更新の確認用(動作は 1.5.4 と同じ)。' },
+  { v: '1.5.4', note: '自動更新に対応(スクリプトに更新の取得先を追加)。動作は 1.5.3 と同じ。' },
+  { v: '1.5.3', note: '高速モードは一覧ページだけを、0.2秒ごとに(前の返事を待たずに)読む。一覧のデータ版は読まない。一覧ページは商品の並びの部分だけを読む(転送量が約4分の1)。' },
+  { v: '1.5.2', note: '一覧ページの商品の枠の「カートに追加」ボタンが押せれば、商品データを待たずにチェックアウトへ(12-12: 商品が出てから約4秒、商品データが読めなかった)。商品データも毎回作り直したものを読む。' },
+  { v: '1.5.1', note: '販売価格の表記を 1,980円に変更(動作は 1.5.0 と同じ)。' },
+  { v: '1.5.0', note: '一覧のデータで見つかったら、一覧ページを待たずにチェックアウトへ。見つけてからの処理を短縮。カートの画面で間違って止まることがある問題を修正。' },
+  { v: '1.4.9', note: '高速モードで、一覧ページ(毎回作り直したもの)と一覧のデータ版を同時に確認。データ版で見つかれば、そのままチェックアウトへ。どちらが何秒で見つけたかをログに残す。' },
+  { v: '1.4.8', note: 'お店の返事が返ってこないと、高速モードの確認が止まったままになることがある不具合を修正(3秒で打ち切って読み直す)。確認が続いていることを2秒ごとにログに残す。' },
+  { v: '1.4.7', note: '高速モードで商品を見つけたら、カートに入れずに、その商品・数量だけのチェックアウトを直接開くようにした(混んでいるときに数秒早くなる)。' },
+  { v: '1.4.6', note: 'ページを開いたあとに「開始」したときや、「停止→開始」したときに、再読み込みするまで動かなかった不具合を修正。' },
+  { v: '1.4.5', note: '販売開始の直後、画面を切り替えずに確認している間の進み具合(確認の回数・経過秒数・いまの様子)を、パネルに表示するようにした。' },
+  { v: '1.4.4', note: 'カートに入らなかったとき・通信が途切れたときに止まる不具合と、ページの読み込み中に12時をまたぐと動かない不具合を修正。販売開始前のカートの確認と、原因の特定のためのログを追加。' },
+  { v: '1.4.3', note: '商品ページで「予期しないエラー」になって止まる不具合と、一覧ページのURLに「?variant=」が付いているとカートに入れられない不具合を修正。高速モードのログも読みやすくした。' },
+  { v: '1.4.2', note: '販売開始の時刻を過ぎてから「開始」を押したときは、すぐ動き出すようにした(テスト用)。高速モードで、カートに入れる直前の再確認を追加。' },
+  { v: '1.4.1', note: '高速モードの記録を充実(通信ごとの時間と結果、商品が見えた時刻、画面に着いた時刻、端末の時計のずれの推定)。' },
+  { v: '1.4.0', note: '高速モード: 販売開始の直後、画面を切り替えずに、裏で商品を探して、カートに入れ、チェックアウトへ(自動購入オンのとき)。' },
+  { v: '1.3.3', note: '設定は、URL・複数行の商品名・種類(任意)。ログ画面に「ログをすべてコピー」を追加。' },
+  { v: '1.3.2', note: '設定を整理(表示用の商品名の欄を廃止)。ログ画面に「ログをすべてコピー」を追加。' },
+  { v: '1.3.1', note: '実機のログで分かった不具合の修正(今すぐ購入での在庫判断、追加ボタンの探し方、手動でのチェックアウト到達、確認が必要の誤表示)。再読み込みを約2秒おき・最大60回に。' },
+  { v: '1.3.0', note: '商品名のキーワードを、複数書けるようにした(1行に1つ。上が優先)。' },
+  { v: '1.2.0', note: '商品URLが販売開始まで出ない場合に、トップページから商品名のキーワードで探して開く機能、種類(選択肢)の選択、「今すぐ購入」への対応、入力内容の保持、診断情報のコピー、ビルドIDの表示。' },
+  { v: '1.1.0', note: '本番のお店での自動購入(設定でオンにしたときだけ動く。既定はオフ)を追加。' },
+  { v: '1.0.0', note: '初回リリース。販売開始のカウントダウン・通知、在庫の表示補助、デモモード、ログ、設定の保存。' },
+];
+export const SUPPORTED = 'iPhone / Safari / Userscripts アプリ(iOS 15.1 以上の表記。実機で確認できた環境のみ「確認済み」としています)';
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const yen = (n: number | null) => (n === null ? '上限なし' : `${n.toLocaleString('ja-JP')}円`);
+
+export interface AppDeps {
+  doc: Document;
+  win: Window & typeof globalThis;
+  kv: Kv;
+  feedback: Feedback;
+  version: string;
+  /** ビルドごとの識別子(日時)。画面・ログ・診断情報に出す */
+  build?: string;
+  now?: () => number;
+  /** ライセンス認証。null なら認証なしで動く(開発・テスト用ビルドのみ) */
+  license?: LicenseClient | null;
+  /** お問い合わせ先の案内文(認証画面に表示) */
+  supportContact?: string;
+}
+
+export interface AppHandle {
+  rt: Runtime;
+  host: HTMLElement;
+  /** 選べるデモのシナリオ(テストでもアプリと同じ定義を使う) */
+  scenarios: Scenario[];
+  license: LicenseClient | null;
+  checkLicense(): Promise<void>;
+  /** テスト用: 画面の更新を1回進める */
+  tick(): Promise<void>;
+  /** テスト用: デモを開始する */
+  runDemo(scenario: Scenario, cfgOverride?: Partial<MockCfg>): Promise<DemoSession>;
+  destroy(): void;
+}
+
+interface UiPrefs {
+  expanded: boolean;
+  tutorialDone: boolean;
+}
+
+export async function mountApp(d: AppDeps): Promise<AppHandle> {
+  const { doc, win, kv, feedback } = d;
+  const now = d.now ?? (() => Date.now());
+
+  await migrate(kv);
+  let prefs: UiPrefs = { expanded: true, tutorialDone: false, ...(await kv.get<Partial<UiPrefs>>('ui-prefs', {})) };
+  const savePrefs = () => kv.set('ui-prefs', prefs);
+
+  let screen: Screen = 'main';
+  let warnings: string[] = [];
+  /** 高速モード・再読み込みの進み具合(5分たったら出さない) */
+  let progress: Progress | null = null;
+  const PROGRESS_TTL = 5 * 60_000;
+  const activeProgress = (): Progress | null => (progress && now() - progress.at < PROGRESS_TTL && state?.run.running ? progress : null);
+  /** 進み具合を、画面を作り直さずに書き換える(高速モードは約0.2秒おきに更新するため) */
+  function showProgress(p: Progress) {
+    const prevShort = activeProgress()?.short;
+    progress = p;
+    const el = q('progress');
+    const pill = q('pill-progress');
+    if (el) el.textContent = p.text;
+    if (pill) pill.textContent = p.short;
+    if (el || pill || prevShort === p.short) return;
+    // 初めて出すとき・見出しが変わったときだけ、作り直す(設定・ログの画面は作り直さない)
+    if (!prefs.expanded || screen === 'main') render();
+  }
+
+  let notices: Notice[] = [];
+  let state: AppState | null = null;
+  let logs: LogEntry[] = [];
+  let lastKey = '';
+  let demo: DemoSession | null = null;
+  let demoPicker = false;
+  let tutorialStep = prefs.tutorialDone ? -1 : 0;
+  let fieldErrors: Record<string, string> = {};
+  let settingsFlash = '';
+  let confirmClear = false;
+  let confirmReset = false;
+  let hiddenAt: number | null = null;
+  let controller: Controller | null = null;
+  /** 見張り(Controller)が止まったままなら作り直す。起動の最後で中身を入れる */
+  let ensureController: (why: string, force?: boolean) => void = () => undefined;
+  // 入力エラーで再描画しても、打った内容が消えないよう、直前の入力を覚えておく
+  let settingsDraft: Record<string, string | boolean> | null = null;
+  /** 2つ目以降のアイテムの、打ちかけの内容(null なら、保存してある内容を表示する) */
+  let itemsDraft: ItemRow[] | null = null;
+  let settingsDirty = false;
+  // ライセンス認証の状態
+  const license = d.license ?? null;
+  let lic: LicenseStatus | null = null;
+  let licFlash: { tone: 'ok' | 'err'; text: string } | null = null;
+  let licBusy = false;
+  let showResetForm = false;
+  let confirmRelease = false;
+  // 画面を描き直しても(エラー表示など)、入力途中の内容が消えないように保持する
+  const draft = { key: '', rKey: '', rReason: '', rContact: '' };
+  /**
+   * 無料版・有料版(2026-12-12)。ライセンスの認証が済んでいなければ無料版(Mellojoy 版だけ。ほかのお店の版は、これまでどおり認証が必要)。
+   * 無料版でも、すぐに使える(認証の画面で止めない)。有料版に切り替えるときだけ、認証の画面を開く。
+   */
+  const hasFreeTier = PROFILE.id === 'mellojoy';
+  const tier = (): Tier => (!license || lic?.state === 'licensed' ? 'paid' : 'free');
+  const isFree = () => hasFreeTier && tier() === 'free';
+  /** 認証の画面を出しているか(無料版から「有料版に切り替える」を押したとき。無料版の無い版は、未認証なら常に) */
+  let showLicense = false;
+  const isLocked = () => !!license && lic?.state !== 'licensed' && (!hasFreeTier || showLicense);
+  /** 動かしてよいか(無料版も動く。無料版の無い版で未認証のときだけ止める) */
+  const blocked = () => !!license && lic?.state !== 'licensed' && !hasFreeTier;
+
+  const rt = createRuntime({
+    kv,
+    feedback,
+    version: d.version,
+    now,
+    tier: () => (isFree() ? 'free' : 'paid'),
+    onNotice: (n) => {
+      notices = [...notices, n].slice(-3);
+      prefs = { ...prefs, expanded: true };
+      void savePrefs();
+      void refresh(true);
+    },
+    onSoundFailed: () => {
+      addWarning('通知音を鳴らせませんでした。画面の表示でお知らせします(本体の消音スイッチ・音量も確認してください)。');
+    },
+    openLive: (url) => win.location.assign(url),
+    openDemo: () => {
+      demoPicker = true;
+      void refresh(true);
+    },
+  });
+
+  function addWarning(text: string) {
+    if (!warnings.includes(text)) warnings = [...warnings, text].slice(-3);
+    void refresh(true);
+  }
+
+  // ---------------------------------------------------------------- DOM
+  const host = doc.createElement('div');
+  host.id = 'stock-assist-host';
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<style>${CSS}</style><div id="layer"></div>`;
+  const layer = root.getElementById('layer') as HTMLElement;
+  doc.documentElement.append(host);
+
+  const q = <T extends HTMLElement = HTMLElement>(id: string): T | null => layer.querySelector(`[data-testid="${id}"]`);
+  const on = (id: string, ev: string, fn: (e: Event) => void) => q(id)?.addEventListener(ev, fn);
+
+  // ---------------------------------------------------------------- 状態の読み込み
+  async function refresh(force = false) {
+    const res = await rt.call<AppState>({ t: 'state' });
+    if (res.ok) state = res.data;
+    logs = (await rt.store.getLogs()).slice(-100);
+    const key = JSON.stringify([state, logs.length, logs.at(-1)?.ts, warnings, notices.map((n) => n.id), demoPicker, !!demo]);
+    if (force || key !== lastKey) {
+      lastKey = key;
+      render();
+    }
+  }
+
+  function view(): StatusView {
+    if (!state) return { key: 'unset', label: '未設定', tone: 'gray', detail: '' };
+    return statusView(state.run, state.flow, state.activeProduct, now());
+  }
+
+  function captureSettingsDraft() {
+    const g = (id: string) => (layer.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-testid="${id}"]`)?.value ?? '');
+    const c = (id: string) => layer.querySelector<HTMLInputElement>(`[data-testid="${id}"]`)?.checked ?? false;
+    if (!layer.querySelector('[data-testid="f-url"]')) return;
+    settingsDraft = {
+      'f-url': g('f-url'), 'f-qty': g('f-qty'), 'f-max': g('f-max'), 'f-time': g('f-time'), 'f-lead': g('f-lead'),
+      'f-keyword': g('f-keyword'), 'f-options': g('f-options'), 'f-auto': c('f-auto'),
+    };
+    readRows();
+  }
+
+  /** 画面の、2つ目以降のアイテムの入力欄を読む(画面に無ければ、何もしない) */
+  function readRows(): void {
+    const els = [...layer.querySelectorAll<HTMLElement>('[data-item-row]')];
+    if (!layer.querySelector('[data-testid="item-add"]')) return;
+    const g = (el: HTMLElement, k: string) => el.querySelector<HTMLInputElement>(`[data-k="${k}"]`)?.value ?? '';
+    itemsDraft = els.map((el) => ({ keyword: g(el, 'keyword'), detail: g(el, 'detail'), quantity: g(el, 'qty'), url: g(el, 'url') }));
+  }
+  const rowsOf = (s: AppState): ItemRow[] =>
+    itemsDraft ??
+    (s.product?.items ?? []).slice(1).map((it) => ({ keyword: it.keyword, detail: it.detail.join('、'), quantity: String(it.quantity), url: it.url ?? '' }));
+
+  // ---------------------------------------------------------------- 描画
+  function render() {
+    if (!state) return;
+    // 入力中は作り直さない(入力位置が飛ぶため)
+    if ((screen === 'settings' || isLocked()) && (root.activeElement instanceof HTMLInputElement || root.activeElement instanceof HTMLTextAreaElement)) return;
+    // 設定画面で、打ちかけの内容があるときは、作り直す前に覚えておく(作り直しで、入力が消えないように)
+    if (screen === 'settings' && settingsDirty) captureSettingsDraft();
+    const s = state;
+    const locked = isLocked();
+    const v: StatusView = locked && !hasFreeTier ? { key: 'unset', label: '未認証', tone: 'orange', detail: 'ライセンス認証が必要です。' } : view();
+    if (demo) {
+      demoOverlay(v); // 既存の要素を使い回す(iframe を壊さない)
+      return;
+    }
+    layer.innerHTML = '';
+    if (tutorialStep >= 0) {
+      layer.insertAdjacentHTML('beforeend', tutorialHtml());
+    }
+    if (!prefs.expanded) {
+      layer.insertAdjacentHTML(
+        'beforeend',
+        `<div class="wrap"><button class="pill" data-testid="expand" aria-label="Stock Assist を開く"><span>Stock Assist</span><span class="badge ${v.tone}" style="padding:2px 8px;font-size:12px" data-testid="pill-status">${esc(v.label)}</span>${activeProgress() ? `<span class="pill-progress" data-testid="pill-progress">${esc(activeProgress()!.short)}</span>` : ''}</button></div>`,
+      );
+      on('expand', 'click', async () => {
+        prefs = { ...prefs, expanded: true };
+        await savePrefs();
+        render();
+      });
+      if (demoPicker) layer.insertAdjacentHTML('beforeend', demoPickerHtml());
+      wireTutorial();
+      return;
+    }
+    const gate = locked && screen !== 'about';
+    const body = gate
+      ? licenseGateHtml()
+      : screen === 'main'
+        ? mainHtml(s, v)
+        : screen === 'settings'
+          ? settingsHtml(s)
+          : screen === 'logs'
+            ? logsHtml()
+            : aboutHtml(s);
+    layer.insertAdjacentHTML(
+      'beforeend',
+      `<div class="wrap"><div class="sheet" role="region" aria-label="${esc(PROFILE.appTitle)}"><div class="pad">
+        <div class="head"><span class="title">${esc(PROFILE.appTitle)}</span><button class="ico" data-testid="collapse" aria-label="折りたたむ">▾</button></div>
+        ${body}</div>
+        <nav class="tabs" aria-label="画面の切り替え">
+          ${(['main', 'settings', 'logs', 'about'] as Screen[]).map((k) => `<button data-testid="tab-${k}" ${screen === k ? 'aria-current="true"' : ''}>${{ main: 'メイン', settings: '設定', logs: 'ログ', about: '使い方' }[k]}</button>`).join('')}
+        </nav></div></div>`,
+    );
+    if (demoPicker) layer.insertAdjacentHTML('beforeend', demoPickerHtml());
+    on('collapse', 'click', async () => {
+      prefs = { ...prefs, expanded: false };
+      await savePrefs();
+      render();
+    });
+    for (const k of ['main', 'settings', 'logs', 'about'] as Screen[])
+      on(`tab-${k}`, 'click', () => {
+        screen = k;
+        fieldErrors = {};
+        settingsFlash = '';
+        confirmClear = confirmReset = false;
+        void refresh(true); // 最新のログ・状態を読み直してから表示する
+      });
+    if (gate) wireLicenseGate();
+    else {
+      if (screen === 'main') wireMain();
+      if (screen === 'settings') wireSettings(s);
+      if (screen === 'logs') wireLogs();
+    }
+    if (screen === 'about') wireAbout();
+    wireTutorial();
+    updateClock();
+  }
+
+  // ---------------------------------------------------------------- ライセンス認証
+  const SUPPORT = d.supportContact ?? 'noteの購入ページに記載のお問い合わせ先までご連絡ください。';
+
+  function licenseGateHtml(): string {
+    const note = lic?.note ? `<div class="warn" role="alert" data-testid="lic-note">${esc(lic.note)}</div>` : '';
+    const flash = licFlash ? `<div class="${licFlash.tone === 'ok' ? 'notice' : 'warn'}" role="alert" data-testid="lic-flash">${esc(licFlash.text)}</div>` : '';
+    return `
+      <h3 style="margin-top:6px">${hasFreeTier ? '有料版への切り替え(ライセンス認証)' : 'ライセンス認証'}</h3>
+      <p class="note" style="margin-top:0">${hasFreeTier ? '有料版のライセンスキーを入れると、無料版の制限がすべて外れます(入れ直しは不要)。' : `${esc(PROFILE.appTitle)} のご利用には、購入者向けのライセンスキーによる認証が必要です。`}認証はこの端末の Safari 上で完結します。</p>
+      ${hasFreeTier ? `<div class="row"><button class="b sub small" data-testid="lic-back-free">無料版のまま使う</button><a class="b pink small" data-testid="buy-paid-gate" href="${esc(PAID_PURCHASE_URL)}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">有料版を購入する(note)</a></div>` : ''}
+      ${note}${flash}
+      <label class="f">ライセンスキー<input type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" data-testid="lic-key" value="${esc(draft.key)}" placeholder="SAM-XXXX-XXXX-XXXX-XXXX"></label>
+      <div class="row"><button class="b" data-testid="lic-activate" ${licBusy ? 'disabled' : ''}>${licBusy ? '確認しています…' : '認証する'}</button></div>
+      <h3>ライセンスキーの入手</h3>
+      <p class="note" style="margin-top:0">noteで購入後、記事内の案内に沿ってライセンスの発行を申請してください。購入の確認ができ次第、キーをお送りします。</p>
+      <h3>機種変更・端末の紛失</h3>
+      <p class="note" style="margin-top:0">機種変更は無料です。古い端末が使える場合は、古い端末の「設定」で登録を解除してから、新しい端末でキーを入力してください。古い端末が使えない場合は、下の申請をお送りください。</p>
+      <div class="row"><button class="b sub small" data-testid="lic-reset-toggle">${showResetForm ? '申請を閉じる' : '端末が使えない場合の申請'}</button></div>
+      ${
+        showResetForm
+          ? `<label class="f">ライセンスキー<input type="text" autocomplete="off" autocapitalize="characters" data-testid="lic-reset-key" value="${esc(draft.rKey)}" placeholder="SAM-XXXX-XXXX-XXXX-XXXX"></label>
+             <label class="f">状況<input type="text" autocomplete="off" data-testid="lic-reset-reason" value="${esc(draft.rReason)}" placeholder="例: 端末を紛失した"></label>
+             <label class="f">ご連絡先(必須)<input type="text" autocomplete="off" data-testid="lic-reset-contact" value="${esc(draft.rContact)}" placeholder="返信を受け取れるメールアドレスなど"></label>
+             <div class="row"><button class="b small" data-testid="lic-reset-send">申請を送る</button></div>`
+          : ''
+      }
+      <h3>お問い合わせ</h3><p class="note" style="margin-top:0" data-testid="lic-support">${esc(SUPPORT)}</p>`;
+  }
+
+  function wireLicenseGate() {
+    // 入力のたびに下書きへ保存する
+    const track = (id: string, k: keyof typeof draft) => q<HTMLInputElement>(id)?.addEventListener('input', (e) => void (draft[k] = (e.target as HTMLInputElement).value));
+    track('lic-key', 'key');
+    track('lic-reset-key', 'rKey');
+    track('lic-reset-reason', 'rReason');
+    track('lic-reset-contact', 'rContact');
+    on('lic-back-free', 'click', () => {
+      showLicense = false;
+      licFlash = null;
+      render();
+    });
+    on('lic-activate', 'click', async () => {
+      if (!license || licBusy) return;
+      const key = q<HTMLInputElement>('lic-key')?.value ?? '';
+      licBusy = true;
+      licFlash = null;
+      render();
+      const r = await license.activate(key);
+      licBusy = false;
+      lic = await license.status();
+      licFlash = r.ok ? { tone: 'ok', text: hasFreeTier ? '認証しました。有料版の機能(商品名・種類・個数・複数のアイテム・URLの指定)が使えます。' : '認証しました。' } : { tone: 'err', text: r.message };
+      if (r.ok) showLicense = false;
+      void rt.store.addLog({ product: '-', event: r.ok ? 'ライセンス認証に成功' : 'ライセンス認証に失敗', state: r.ok ? 'license' : 'license_error', ...(r.ok ? {} : { error: r.error }) }, now());
+      await refresh(true);
+    });
+    on('lic-reset-toggle', 'click', () => {
+      showResetForm = !showResetForm;
+      render();
+    });
+    on('lic-reset-send', 'click', async () => {
+      if (!license) return;
+      const contact = (q<HTMLInputElement>('lic-reset-contact')?.value ?? '').trim();
+      if (contact.length < 3) {
+        // 連絡先が無いと、管理者が返信できない
+        licFlash = { tone: 'err', text: 'ご連絡先を入力してください(返信を受け取れるメールアドレスなど)。' };
+        return render();
+      }
+      const r = await license.requestReset(q<HTMLInputElement>('lic-reset-key')?.value ?? '', q<HTMLInputElement>('lic-reset-reason')?.value ?? '', contact);
+      licFlash = r.ok ? { tone: 'ok', text: '申請を受け付けました。内容を確認のうえ、ご連絡します。' } : { tone: 'err', text: r.message };
+      if (r.ok) showResetForm = false;
+      render();
+    });
+  }
+
+  /** 無料版・有料版の表示と、有料版への導線(無料版のときだけ購入の案内を出す) */
+  function tierHtml(): string {
+    if (!hasFreeTier || !license) return '';
+    if (!isFree()) return `<div style="margin-top:6px"><span class="badge green" data-testid="tier-badge">有料版</span></div>`;
+    return `<div class="box" data-testid="tier">
+      <span class="badge orange" data-testid="tier-badge">無料版</span>
+      <p class="note" style="margin:6px 0">無料版は、お店のトップページに、販売開始のあと新しく出た商品を1個だけ探します。商品名・種類・個数・複数のアイテム・URLの指定は、有料版で使えます(入れ直しは不要。ライセンスキーを入れるだけ)。</p>
+      <div class="row"><a class="b pink small" data-testid="buy-paid" href="${esc(PAID_PURCHASE_URL)}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">有料版を購入する(note)</a><button class="b sub small" data-testid="to-license">ライセンスキーを入力</button></div>
+    </div>`;
+  }
+  function wireTier() {
+    on('to-license', 'click', () => {
+      showLicense = true;
+      licFlash = null;
+      render();
+    });
+  }
+
+  function licenseCardHtml(): string {
+    if (!license || !lic) return '';
+    const last = lic.lastVerifiedAt ? `${toJst(lic.lastVerifiedAt).date} ${toJst(lic.lastVerifiedAt).time.slice(0, 5)}` : '-';
+    const masked = lic.keyHint ? `SAM-****-****-****-${esc(lic.keyHint)}` : '-';
+    return `<div class="box" data-testid="lic-card">
+      <h3 style="margin-top:0">ライセンス</h3>
+      <div class="grid">
+        <div>状態 <b data-testid="lic-state">有効</b></div><div>登録 <b data-testid="lic-installs">1/1</b></div>
+        <div>キー <b data-testid="lic-masked">${masked}</b></div><div>最終認証 <b data-testid="lic-last">${esc(last)}</b></div>
+        <div>バージョン <b>v${esc(d.version)}</b>${d.build ? ` <span style="color:#6b7280">(${esc(d.build)})</span>` : ''}</div>
+      </div>
+      ${licFlash ? `<div class="${licFlash.tone === 'ok' ? 'notice' : 'warn'}" role="alert" data-testid="lic-flash">${esc(licFlash.text)}</div>` : ''}
+      <p class="note" style="margin-top:6px">機種変更は無料です。古い端末でこのボタンを押して登録を解除すると、新しい端末で認証できます(30日に1回まで)。</p>
+      <div class="row"><button class="b sub small" data-testid="lic-release">${confirmRelease ? '本当に解除する(もう一度タップ)' : '機種変更の手続き(登録を解除)'}</button></div>
+    </div>`;
+  }
+
+  function wireLicenseCard() {
+    on('lic-release', 'click', async () => {
+      if (!license) return;
+      if (!confirmRelease) {
+        confirmRelease = true;
+        return render();
+      }
+      confirmRelease = false;
+      await rt.call({ t: 'stop' });
+      const r = await license.release();
+      lic = await license.status();
+      licFlash = r.ok ? { tone: 'ok', text: '登録を解除しました。新しい端末でライセンスキーを入力してください。' } : { tone: 'err', text: r.message };
+      void rt.store.addLog({ product: '-', event: r.ok ? 'ライセンスの登録を解除' : '登録の解除に失敗', state: r.ok ? 'license' : 'license_error', ...(r.ok ? {} : { error: r.error }) }, now());
+      await refresh(true);
+    });
+  }
+
+  /** 販売開始の直前や購入フローの最中は、認証の通信を避ける(購入支援の処理に遅延を出さない) */
+  function shouldDeferLicense(): boolean {
+    const st = state as AppState | null;
+    if (!st?.run.running) return false;
+    if (st.flow && st.flow.step !== 'watching') return true;
+    return st.run.nextSaleAt !== null && st.run.nextSaleAt - now() < 5 * 60_000;
+  }
+
+  async function backgroundLicense(force = false) {
+    if (!license) return;
+    if (!force && shouldDeferLicense()) return;
+    const before = lic?.state;
+    if (force) await license.refresh();
+    else await license.refreshIfNeeded();
+    lic = await license.status();
+    if (lic.state !== 'licensed' && before === 'licensed') {
+      // 認証が失効した(無効化・期限切れ)。実行中なら止める。
+      await rt.call({ t: 'stop' });
+      if (demo) {
+        await demo.end();
+        demo = null;
+        demoEl = null;
+      }
+      void rt.store.addLog({ product: '-', event: hasFreeTier ? 'ライセンスが無効になったため停止(無料版に戻りました)' : 'ライセンスが無効になったため停止', state: 'license_error', error: lic.state }, now());
+    }
+    await refresh(true);
+  }
+
+  // ---------------------------------------------------------------- メイン画面
+  function mainHtml(s: AppState, v: StatusView): string {
+    const p = s.activeProduct ?? s.product;
+    const running = s.run.running;
+    const noticeHtml = notices
+      .map((n) => `<div class="notice" role="status"><div><b>${esc(n.title)}</b>${esc(n.message)}</div><button class="x" data-testid="notice-x-${n.id}" aria-label="閉じる">×</button></div>`)
+      .join('');
+    const warnHtml = warnings.map((w) => `<div class="warn" role="alert">${esc(w)}</div>`).join('');
+    return `
+      ${noticeHtml}${warnHtml}
+      ${tierHtml()}
+      <div style="margin-top:8px"><span class="badge ${v.tone}" data-testid="status">${esc(v.label)}</span></div>
+      <p class="detail" data-testid="detail">${esc(v.detail)}</p>
+      ${activeProgress() ? `<p class="progress" role="status" aria-live="polite" data-testid="progress">${esc(activeProgress()!.text)}</p>` : ''}
+      <div class="name" data-testid="product-name">${p ? esc(p.name) : '商品が未設定です'}</div>
+      <div class="clock">現在 <span data-testid="clock">--:--:--</span>(日本時間)</div>
+      <div class="count" data-testid="countdown" aria-label="販売開始までの残り時間">--:--:--</div>
+      <div class="grid">
+        <div>希望数量 <b data-testid="qty">${p ? p.quantity : '-'}</b></div>
+        <div>価格上限 <b data-testid="max">${p ? esc(yen(p.maxPrice)) : '-'}</b></div>
+        <div>通知音 <b data-testid="sound">${s.settings.soundEnabled ? 'ON' : 'OFF'}</b></div>
+        <div>販売開始 <b>${esc(s.settings.saleTime)}</b></div>
+        <div>自動購入 <b data-testid="auto">${s.settings.autoPurchase ? 'ON' : 'OFF'}</b></div>
+      </div>
+      <div class="row">
+        <button class="b" data-testid="start" ${running ? 'disabled' : ''}>開始</button>
+        <button class="b stop" data-testid="stop" ${running ? '' : 'disabled'}>停止</button>
+      </div>
+      <div class="row">
+        <button class="b sub small" data-testid="open-product" ${p ? '' : 'disabled'}>商品ページを開く</button>
+        <button class="b pink small" data-testid="demo">デモを体験</button>
+      </div>
+      <p class="note">Safariを開いたまま、画面を点けておいてください。画面ロック・他のアプリ・別タブにいる間は動作を保証できません。購入の決済は必ずご自身で行います。</p>`;
+  }
+
+  function wireMain() {
+    wireTier();
+    for (const n of notices) on(`notice-x-${n.id}`, 'click', () => ((notices = notices.filter((x) => x.id !== n.id)), render()));
+    on('start', 'click', onStart);
+    on('stop', 'click', onStop);
+    on('open-product', 'click', () => void rt.call({ t: 'openProduct' }));
+    on('demo', 'click', () => {
+      demoPicker = true;
+      render();
+    });
+  }
+
+  async function onStart() {
+    if (blocked()) {
+      warnings = ['ライセンス認証が必要です。'];
+      return void (await refresh(true));
+    }
+    // iOS の音声再生はユーザー操作の中でしか許可されない。最初に(待たずに)準備する。
+    const unlocking = feedback.unlock();
+    warnings = [];
+    const r = await rt.call({ t: 'start', mode: 'live' });
+    const audio = await unlocking;
+    if (!r.ok) {
+      warnings = [r.message ?? '開始できませんでした。設定を確認してください。'];
+      screen = 'settings';
+    } else {
+      void feedback.acquireWakeLock();
+      if (audio !== 'running') warnings = ['通知音を準備できませんでした。画面の表示でお知らせします。'];
+    }
+    await refresh(true);
+    if (r.ok) ensureController('開始ボタン', true);
+  }
+
+  async function onStop() {
+    controller?.sleep(); // 見張りをすぐ止める(1秒ごとの確認を待たない)
+    await rt.call({ t: 'stop' });
+    await feedback.releaseWakeLock();
+    warnings = [];
+    await refresh(true);
+  }
+
+  // ---------------------------------------------------------------- 設定画面
+  const dv = (id: string, fallback: string): string => (typeof settingsDraft?.[id] === 'string' ? (settingsDraft[id] as string) : fallback);
+  const dc = (id: string, fallback: boolean): boolean => (typeof settingsDraft?.[id] === 'boolean' ? (settingsDraft[id] as boolean) : fallback);
+  function settingsHtml(s: AppState): string {
+    const p = s.product;
+    // 無料版: 制限する項目は、無料版の値を見せて、押せなくする(「有料版限定」)
+    const free = isFree();
+    const lock = free ? ' disabled' : '';
+    const tag = free ? ' <span class="paid-only" data-testid="paid-only">有料版限定</span>' : '';
+    const e = (k: string) => `<div class="err" data-testid="err-${k}" role="alert">${esc(fieldErrors[k] ?? '')}</div>`;
+    return `
+      ${tierHtml()}${licenseCardHtml()}
+      ${settingsFlash ? `<div class="notice" role="status" data-testid="flash">${esc(settingsFlash)}</div>` : ''}
+      ${warnings.map((w) => `<div class="warn" role="alert">${esc(w)}</div>`).join('')}
+      <h3>商品</h3>
+      <label class="f">${esc(PROFILE.urlLabel)}${tag}<input type="url" inputmode="url" autocomplete="off" data-testid="f-url" value="${esc(free ? FREE_TOP_URL : dv('f-url', p?.url ?? ''))}" placeholder="${esc(PROFILE.urlPlaceholder)}"${lock}>${e('url')}</label>
+      <button class="b sub small" data-testid="from-page" style="width:100%;margin-top:6px"${lock}>いま開いているページから登録</button>
+      <p class="note" style="margin:0 0 4px" data-testid="url-note">${esc(PROFILE.urlNote)}</p>
+      <label class="f">商品名(複数のときは、1行に1つ。上が優先。どれか1つを含む商品を開く)${tag}<textarea rows="2" data-testid="f-keyword" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '無料版は、新しく出た商品を選びます' : PROFILE.keywordPlaceholder}"${lock}>${free ? '' : esc(dv('f-keyword', p?.titleKeyword ?? ''))}</textarea>${e('titleKeyword')}</label>
+      <label class="f">種類(任意。1行に1つ。上が優先。売り切れの種類は飛ばす。空なら、最初から選ばれているもの)${tag}<textarea rows="3" data-testid="f-options" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '' : PROFILE.optionPlaceholder}"${lock}>${free ? '' : esc(dv('f-options', (p?.optionKeywords ?? []).join('\n')))}</textarea>${e('optionKeywords')}</label>
+      <label class="f">希望数量${tag}<input type="number" inputmode="numeric" min="1" max="99" data-testid="f-qty" value="${esc(free ? String(FREE_QUANTITY) : dv('f-qty', String(p?.quantity ?? 1)))}"${lock}>${e('quantity')}</label>
+      <label class="f">価格の上限(円・1点あたり。空欄で上限なし)<input type="number" inputmode="numeric" min="1" data-testid="f-max" value="${esc(dv('f-max', String(p?.maxPrice ?? '')))}">${e('maxPrice')}</label>
+      <h3>ほかのアイテム(2つ目以降・任意)${tag}</h3>
+      ${free ? '<p class="note" style="margin:0 0 4px" data-testid="items-free">2つ目以降の商品の登録は、有料版で使えます。</p>' : `<p class="note" style="margin:0 0 4px" data-testid="items-note">${esc(PROFILE.itemsNote)}</p>`}
+      ${(free ? [] : rowsOf(s))
+        .map(
+          (r, i) => `<div class="item" data-item-row="${i}" data-testid="item-${i}" style="border:1px solid #ddd;border-radius:8px;padding:6px 8px;margin:6px 0">
+        <div style="display:flex;justify-content:space-between;align-items:center"><b>${i + 2}つ目</b><button class="b sub small" data-testid="item-remove-${i}" data-i="${i}">削除</button></div>
+        <label class="f">商品名<input type="text" autocomplete="off" data-k="keyword" data-testid="item-keyword-${i}" value="${esc(r.keyword)}"></label>
+        <label class="f">詳細(任意。種類・キャラクターなど。「、」で区切ると左が優先)<input type="text" autocomplete="off" data-k="detail" data-testid="item-detail-${i}" value="${esc(r.detail)}"></label>
+        <label class="f">個数<input type="number" inputmode="numeric" min="1" max="99" data-k="qty" data-testid="item-qty-${i}" value="${esc(r.quantity)}"></label>
+        <label class="f">商品ページのURL(${PROFILE.itemUrlRequired ? '必須' : '任意'})<input type="url" inputmode="url" autocomplete="off" data-k="url" data-testid="item-url-${i}" value="${esc(r.url)}"></label>
+      </div>`,
+        )
+        .join('')}
+      ${e('items')}
+      ${free ? '' : '<div class="row"><button class="b sub small" data-testid="item-add">+ アイテムを追加</button><button class="b sub small" data-testid="item-from-page">いま開いている商品ページをアイテムに追加</button></div>'}
+      <h3>販売開始</h3>
+      <label class="f">販売開始時刻(日本時間)<input type="time" data-testid="f-time" value="${esc(dv('f-time', s.settings.saleTime))}">${e('saleTime')}</label>
+      <label class="f">何分前に知らせるか(0〜120)<input type="number" inputmode="numeric" min="0" max="120" data-testid="f-lead" value="${esc(dv('f-lead', String(s.settings.leadMinutes)))}">${e('leadMinutes')}</label>
+      <h3>通知</h3>
+      <label class="sw"><input type="checkbox" data-testid="f-sound" ${s.settings.soundEnabled ? 'checked' : ''}>通知音を鳴らす</label>
+      <label class="sw"><input type="checkbox" data-testid="f-notify-lead" ${s.settings.notifyLead ? 'checked' : ''}>販売開始の前に知らせる</label>
+      <label class="sw"><input type="checkbox" data-testid="f-notify-stock" ${s.settings.notifyStock ? 'checked' : ''}>在庫ありを見つけたら知らせる</label>
+      <div class="row"><button class="b sub small" data-testid="sound-test">通知音をテスト</button></div>
+      <h3>自動購入(本番のお店・自己責任)</h3>
+      <div class="autowarn" role="note" data-testid="auto-notice">
+        ${esc(PROFILE.autoNoticeHow)}<br>
+        お店の利用規約が自動の操作を認めていない場合、規約に反する使い方になることがあります。その確認と責任は、ご自身にあります。お店から、利用の制限などを受けることがあります。<br>
+        支払いの確定と、お名前・住所・カード情報の入力は、必ずご自身で行います。CAPTCHA・順番待ち・購入数量の制限は、避けません(出たら止まります)。
+      </div>
+      <label class="sw"><input type="checkbox" data-testid="f-auto" ${dc('f-auto', !!s.settings.autoPurchase) ? 'checked' : ''}>上の注意を読んで、自動購入をオンにする</label>
+      <div class="row"><button class="b" data-testid="save">設定を保存</button></div>
+      <div class="row"><button class="b sub small" data-testid="reset">${confirmReset ? '本当に初期化する(もう一度タップ)' : '設定を初期化'}</button></div>`;
+  }
+
+  function wireSettings(s: AppState) {
+    wireLicenseCard();
+    wireTier();
+    const val = (id: string) => (q<HTMLInputElement>(id)?.value ?? '').trim();
+    const chk = (id: string) => q<HTMLInputElement>(id)?.checked ?? false;
+    on('from-page', 'click', () => {
+      const u = new URL(win.location.href);
+      // 商品の選択肢(バリエーション)を選んだときに付く ?variant=… は残す(再読み込みしても、選んだ商品のままにするため)。
+      // それ以外の追跡用などのパラメータは捨てる。
+      // アドレスに無いときは、商品ページの購入フォームで、いま選ばれている選択肢の番号を読み取る。
+      const fromForm = doc
+        .querySelector<HTMLInputElement | HTMLSelectElement>('form[action*="/cart/add"] select[name="id"], form[action*="/cart/add"] input[name="id"]:checked, form[action*="/cart/add"] input[name="id"]:not([type="radio"])')
+        ?.value;
+      const variant = u.searchParams.get('variant') ?? fromForm ?? null;
+      const url = `${u.origin}${u.pathname}${variant && /^\d{1,20}$/.test(variant) ? `?variant=${variant}` : ''}`;
+      (q<HTMLInputElement>('f-url') as HTMLInputElement).value = url;
+      const found = findAdapter(url);
+      if (!found) warnings = ['このサイトは自動対応していません(通知とカウントダウンのみ使えます)。'];
+      else if (found.id !== 'mock-store' && found.productKey(new URL(url)) === null)
+        warnings = [
+          val('f-keyword')
+            ? PROFILE.listingWithKeyword
+            : 'いま開いているのは、商品のページではありません。販売開始まで商品ページが出ないときは、下の「商品名」を入れてください。すでに商品ページがあるなら、そのページを開いてから、もう一度押してください。',
+        ];
+      else warnings = [];
+    });
+    /** 行を変えて描き直す(打ちかけの内容は覚えておく。描き直しのときに、画面の古い行で上書きしない) */
+    const rerenderRows = (next?: ItemRow[]): void => {
+      captureSettingsDraft();
+      if (next) itemsDraft = next;
+      settingsDirty = false;
+      (root.activeElement as HTMLElement | null)?.blur?.();
+      render();
+    };
+    on('item-add', 'click', () => {
+      readRows();
+      const rows = itemsDraft ?? [];
+      if (rows.length >= MAX_ITEMS - 1) {
+        warnings = [`アイテムは${MAX_ITEMS}個までです`];
+        return rerenderRows();
+      }
+      rerenderRows([...rows, { keyword: '', detail: '', quantity: '1', url: '' }]);
+    });
+    for (const b of layer.querySelectorAll<HTMLButtonElement>('[data-testid^="item-remove-"]')) {
+      b.addEventListener('click', () => {
+        readRows();
+        const i = Number(b.dataset['i']);
+        rerenderRows((itemsDraft ?? []).filter((_, j) => j !== i));
+      });
+    }
+    on('item-from-page', 'click', () => {
+      readRows();
+      const u = new URL(win.location.href);
+      const found = findAdapter(u.toString());
+      if (!found || found.id === 'mock-store' || found.productKey(u) === null) {
+        warnings = ['いま開いているのは、商品ページではありません。買いたい商品の商品ページを開いてから、もう一度押してください。'];
+        return rerenderRows();
+      }
+      const fromForm = doc.querySelector<HTMLInputElement | HTMLSelectElement>('form[action*="/cart/add"] select[name="id"], form[action*="/cart/add"] input[name="id"]:checked, form[action*="/cart/add"] input[name="id"]:not([type="radio"])')?.value;
+      const variant = u.searchParams.get('variant') ?? fromForm ?? null;
+      const path = u.pathname.replace(/^\/collections\/[^/]+(?=\/products\/)/i, '');
+      const url = `${u.origin}${path}${variant && /^\d{1,20}$/.test(variant) ? `?variant=${variant}` : ''}`;
+      const rows = itemsDraft ?? [];
+      if (rows.some((r) => r.url === url) || val('f-url') === url) {
+        warnings = ['この商品ページは、もう登録されています。'];
+        return rerenderRows();
+      }
+      if (rows.length >= MAX_ITEMS - 1) {
+        warnings = [`アイテムは${MAX_ITEMS}個までです`];
+        return rerenderRows();
+      }
+      const title = (doc.querySelector('h1')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      warnings = [];
+      rerenderRows([...rows, { keyword: title, detail: '', quantity: '1', url }]);
+    });
+    on('sound-test', 'click', async () => {
+      await feedback.unlock();
+      const ok = await feedback.beep();
+      feedback.vibrate();
+      settingsFlash = ok ? '通知音を鳴らしました。聞こえない場合は、消音スイッチと音量を確認してください。' : '通知音を鳴らせませんでした。画面の表示でお知らせします。';
+      render();
+    });
+    on('save', 'click', async () => {
+      const maxRaw = val('f-max');
+      const url = val('f-url');
+      const free = isFree();
+      // 無料版: 有料版限定の項目(URL・商品名・種類・個数・複数のアイテム)は、保存してある内容のまま(有料版に切り替えたら、それで動く)。価格の上限だけ変える
+      const freeSaved: Product | null = free
+        ? s.product
+          ? { ...s.product, maxPrice: maxRaw === '' ? null : Number(maxRaw) }
+          : maxRaw === ''
+            ? null
+            : { id: 'p1', name: '新着の商品', url: FREE_TOP_URL, quantity: FREE_QUANTITY, maxPrice: Number(maxRaw), enabled: true }
+        : null;
+      const product: Product | null = free
+        ? freeSaved
+        : url === ''
+          ? null
+          : {
+              id: s.product?.id ?? 'p1',
+              name: deriveProductName(url, q<HTMLTextAreaElement>('f-keyword')?.value ?? ''),
+              url,
+              quantity: Number(val('f-qty') || '1'),
+              maxPrice: maxRaw === '' ? null : Number(maxRaw),
+              enabled: true,
+              ...(parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').length > 0 ? { titleKeyword: parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').join('\n') } : {}),
+              ...(parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '').length > 0 ? { optionKeywords: parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '') } : {}),
+            };
+      if (!free) readRows();
+      const extra = (free ? [] : (itemsDraft ?? rowsOf(s)))
+        .filter((r) => r.keyword.trim() || r.detail.trim() || r.url.trim())
+        .map((r): ProductItem => ({
+          keyword: parseKeywordLines(r.keyword).join('\n'),
+          detail: r.detail.split(/[、,，\n]/).map((x) => x.trim()).filter(Boolean),
+          quantity: Number(r.quantity || '1'),
+          ...(r.url.trim() ? { url: r.url.trim() } : {}),
+        }));
+      if (product && extra.length > 0) {
+        let isPage = false;
+        try {
+          isPage = findAdapter(product.url)?.productKey(new URL(product.url)) != null;
+        } catch {
+          isPage = false;
+        }
+        const first: ProductItem = { keyword: product.titleKeyword ?? '', detail: product.optionKeywords ?? [], quantity: product.quantity, ...(isPage ? { url: product.url } : {}) };
+        product.items = [first, ...extra];
+        product.name = `${product.name} ほか${extra.length}件`.slice(0, 80);
+      }
+      const settings: Settings = {
+        saleTime: val('f-time'),
+        days: s.settings.days,
+        leadMinutes: Number(val('f-lead') || '0'),
+        notifyLead: chk('f-notify-lead'),
+        notifyStock: chk('f-notify-stock'),
+        soundEnabled: chk('f-sound'),
+        autoPurchase: chk('f-auto'),
+      };
+      fieldErrors = {};
+      if (product && !free) {
+        const pv = validateProduct(product, [], 'https://demo.stock-assist.invalid');
+        if (!pv.ok) fieldErrors = { ...pv.errors };
+      } else if (free && product && product.maxPrice !== null && !(Number.isInteger(product.maxPrice) && product.maxPrice >= 1 && product.maxPrice <= 10_000_000)) {
+        fieldErrors = { maxPrice: '価格の上限は、1以上の整数で入れてください(空欄で上限なし)' };
+      }
+      const sv = validateSettings(settings);
+      if (!sv.ok) fieldErrors = { ...fieldErrors, ...sv.errors };
+      if (Object.keys(fieldErrors).length > 0) {
+        settingsDraft = {
+          'f-url': val('f-url'), 'f-qty': val('f-qty'), 'f-max': val('f-max'), 'f-time': val('f-time'), 'f-lead': val('f-lead'),
+          'f-keyword': val('f-keyword'), 'f-options': q<HTMLTextAreaElement>('f-options')?.value ?? '', 'f-auto': chk('f-auto'),
+        };
+        settingsFlash = '';
+        warnings = ['入力内容を確認してください(赤字の項目)。'];
+        return render();
+      }
+      warnings = [];
+      settingsDraft = null;
+      itemsDraft = null;
+      settingsDirty = false;
+      await rt.call({ t: 'saveProduct', product });
+      await rt.call({ t: 'saveSettings', settings });
+      settingsFlash = '設定を保存しました。';
+      await refresh(true);
+    });
+    on('reset', 'click', async () => {
+      if (!confirmReset) {
+        confirmReset = true;
+        return render();
+      }
+      confirmReset = false;
+      settingsDraft = null;
+      itemsDraft = null;
+      settingsDirty = false;
+      await rt.call({ t: 'resetAll' });
+      settingsFlash = '設定を初期化しました。';
+      await refresh(true);
+    });
+  }
+
+  // ---------------------------------------------------------------- ログ画面
+  function logsHtml(): string {
+    const items = [...logs].reverse();
+    return `
+      <div class="row"><button class="b sub small" data-testid="clear-logs">${confirmClear ? '本当に削除する(もう一度タップ)' : 'ログを削除'}</button></div>
+      <div class="row"><button class="b sub small" data-testid="copy-diag">診断情報をコピー</button><button class="b sub small" data-testid="copy-logs">ログをすべてコピー</button></div>
+      <p class="note" data-testid="diag-msg" role="status" style="margin:0"></p>
+      <p class="note" style="margin-top:0">画面には直近100件を表示します(保存は最大1000件。「ログをすべてコピー」は保存分の全件)。パスワード・カード情報・Cookie は記録されません。</p>
+      ${items.length === 0 ? '<div class="empty" data-testid="logs-empty">まだログはありません</div>' : ''}
+      <div data-testid="log-list">${items
+        .map(
+          (l) => `<div class="log"><div class="t">${esc(l.date.slice(5))} ${esc(l.time.slice(0, 8))}${l.durationMs === undefined ? '' : ` ・ ${l.durationMs}ms`}</div>
+          <div class="e">${esc(l.event)}</div><div class="r">${esc(l.product)} / ${esc(l.state)}${l.error ? ` / ${esc(l.error)}` : ''}</div></div>`,
+        )
+        .join('')}</div>`;
+  }
+
+  /** 原因の特定のために、そのまま貼り付けて送れる診断情報を作る(ライセンスキー・パスワード・Cookie は含めない) */
+  function diagnosticsText(): string {
+    const s = state;
+    const p = s?.product ?? null;
+    const u = new URL(win.location.href);
+    const variant = u.searchParams.get('variant');
+    const pageUrl = `${u.origin}${u.pathname}${variant ? `?variant=${variant}` : ''}`;
+    const adapter = findAdapter(win.location.href);
+    let page: string[] = [];
+    try {
+      page = adapter?.describe ? adapter.describe(doc, u) : [];
+    } catch (e) {
+      page = [`読み取りに失敗: ${e instanceof Error ? e.message : String(e)}`];
+    }
+    const tz = toJst(now());
+    const lines = [
+      'Stock Assist 診断情報',
+      `バージョン: v${d.version}${d.build ? ` (build ${d.build})` : ''} / 保存方式: ${kv.kind}`,
+      `日時(日本時間): ${tz.date} ${tz.time}`,
+      `端末: ${win.navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 120)}`,
+      `いまのページ: ${pageUrl}`,
+      `ライセンス: ${lic?.state ?? '-'}`,
+      '',
+      '[設定]',
+      `販売開始: ${s?.settings.saleTime ?? '-'} / 事前通知: ${s?.settings.notifyLead ? `${s.settings.leadMinutes}分前` : 'なし'} / 通知音: ${s?.settings.soundEnabled ? 'ON' : 'OFF'} / 自動購入: ${s?.settings.autoPurchase ? 'ON' : 'OFF'}`,
+      `商品URL: ${p?.url ?? '(未設定)'}`,
+      `商品名: ${p?.name ?? '-'} / 数量: ${p?.quantity ?? '-'} / 価格上限: ${p ? yen(p.maxPrice) : '-'}`,
+      `商品名(複数行): ${(p?.titleKeyword ?? '(なし)').replace(/\n/g, ' / ')} / 種類: ${(p?.optionKeywords ?? []).join(' | ') || '(なし)'}`,
+      '',
+      '[実行状態]',
+      s ? `実行中: ${s.run.running ? 'はい' : 'いいえ'} / 状態: ${s.run.status} / 次の販売開始: ${s.run.nextSaleAt ? new Date(s.run.nextSaleAt).toISOString() : '-'} / 直近の販売開始: ${s.run.lastSaleAt ? new Date(s.run.lastSaleAt).toISOString() : '-'} / 最後のエラー: ${s.run.lastError ?? '-'}` : '(状態なし)',
+      s?.flow ? `フロー: ${s.flow.step} / カート追加の実行: ${s.flow.cartAttempted ? '済み' : 'まだ'} / 停止コード: ${s.flow.stopCode ?? '-'}` : '',
+      '',
+      '[いまのページの読み取り]',
+      ...(page.length > 0 ? page : ['(このサイトの読み取り情報はありません)']),
+      '',
+      '[ログ(新しい順、最大40件)]',
+      ...[...logs]
+        .reverse()
+        .slice(0, 40)
+        .map((l) => `${l.date.slice(5)} ${l.time.slice(0, 12)} ${l.event} / ${l.product} / ${l.state}${l.error ? ` / ${l.error}` : ''}${l.durationMs === undefined ? '' : ` / ${l.durationMs}ms`}`),
+    ];
+    return lines.filter((x, i, a) => !(x === '' && a[i - 1] === '')).join('\n');
+  }
+
+  /** 保存してあるログを、すべて、古い順の文章にする(画面に出るのは直近100件だが、これは保存分の全件) */
+  async function allLogsText(): Promise<string> {
+    const all = await rt.store.getLogs();
+    const head = [
+      'Stock Assist ログ(すべて・古い順)',
+      `バージョン: v${d.version}${d.build ? ` (build ${d.build})` : ''}`,
+      `件数: ${all.length}件${all.length > 0 ? ` / ${all[0]!.date.slice(5)} ${all[0]!.time.slice(0, 8)} 〜 ${all[all.length - 1]!.date.slice(5)} ${all[all.length - 1]!.time.slice(0, 8)}` : ''}`,
+      '(時刻は日本時間。形式: 月-日 時:分:秒.ミリ秒 | イベント | 商品 / 状態 | エラー | 所要ms)',
+      '',
+    ];
+    const lines = all.map((l) => `${l.date.slice(5)} ${l.time.slice(0, 12)} | ${l.event} | ${l.product} / ${l.state}${l.error ? ` | ${l.error}` : ''}${l.durationMs === undefined ? '' : ` | ${l.durationMs}ms`}`);
+    return [...head, ...(lines.length > 0 ? lines : ['(ログはありません)'])].join('\n');
+  }
+
+  /** クリップボードにコピー。できない環境では、下の枠に全文を出して、手でコピーしてもらう */
+  async function copyOrShow(text: string, doneMsg: string) {
+    const msg = q('diag-msg');
+    try {
+      await win.navigator.clipboard.writeText(text);
+      if (msg) msg.textContent = doneMsg;
+    } catch {
+      if (msg) msg.innerHTML = '自動でコピーできませんでした。下の枠の文字を、長押しで全部選んで、コピーしてください。<textarea readonly rows="10" style="width:100%;box-sizing:border-box;font-size:11px"></textarea>';
+      const ta = msg?.querySelector('textarea');
+      if (ta) ta.value = text;
+    }
+  }
+
+  function wireLogs() {
+    on('copy-diag', 'click', async () => {
+      await copyOrShow(diagnosticsText(), '診断情報をコピーしました。メモやメッセージに貼り付けて、送ってください。');
+    });
+    on('copy-logs', 'click', async () => {
+      const text = await allLogsText();
+      const count = /件数: (\d+)件/.exec(text)?.[1] ?? '0';
+      await copyOrShow(text, `ログを${count}件コピーしました。メモやメッセージに貼り付けて、送ってください。`);
+    });
+    on('clear-logs', 'click', async () => {
+      if (!confirmClear) {
+        confirmClear = true;
+        return render();
+      }
+      confirmClear = false;
+      await rt.call({ t: 'clearLogs' });
+      await refresh(true);
+    });
+  }
+
+  // ---------------------------------------------------------------- 使い方・バージョン
+  function aboutHtml(s: AppState): string {
+    const diag = feedback.diagnostics();
+    return `
+      <h3>バージョン</h3>
+      <p class="note" data-testid="version" style="margin-top:0">${esc(PROFILE.appTitle)} v${esc(d.version)}${d.build ? ` (build ${esc(d.build)})` : ''} / 保存方式: ${esc(kv.kind)}</p>
+      <h3>基本の使いかた</h3>
+      <ul class="plain"><li>「設定」で商品と販売開始時刻を保存します。</li><li>「開始」を押して、Safariを前面に開いたまま待ちます。</li><li>時刻になると画面と音でお知らせします。</li><li>購入と決済は、ご自身で行います。</li></ul>
+      <div class="row"><button class="b sub small" data-testid="replay-tutorial">はじめの説明をもう一度見る</button></div>
+      <h3>できないこと</h3>
+      <ul class="plain"><li>購入の成功は保証できません。</li><li>画面ロック中・他アプリ使用中の動作は保証できません。</li><li>CAPTCHA・購入制限・順番待ち・アクセス制限は回避しません。</li><li>お店の利用規約を守ってご利用ください。</li></ul>
+      <h3>対応環境</h3><p class="note" style="margin-top:0">${esc(SUPPORTED)}</p>
+      <h3>更新手順</h3><p class="note" style="margin-top:0">noteの記事から新しい .user.js を入手し、Userscripts のフォルダ内の古いファイルと差し替えてください。設定は引き継がれます。</p>
+      <h3>更新履歴</h3><ul class="plain">${(PROFILE.changes ?? CHANGELOG).map((c) => `<li>v${esc(c.v)}: ${esc(c.note)}</li>`).join('')}</ul>
+      <h3>この端末の状態(診断)</h3>
+      <ul class="diag" data-testid="diag"><li>通知音: ${diag.audio}</li><li>画面スリープ防止: ${diag.wakeLock}</li><li>端末通知: ${diag.notification}</li><li>振動: ${diag.vibrate}</li><li>表示状態: ${doc.visibilityState}</li></ul>`;
+  }
+
+  function wireAbout() {
+    on('replay-tutorial', 'click', () => {
+      tutorialStep = 0;
+      render();
+    });
+  }
+
+  // ---------------------------------------------------------------- チュートリアル
+  const TUTORIAL = [
+    { h: 'Stock Assist へようこそ', p: '限定商品の販売開始を見逃さないための、非公式の購入支援ツールです。お店とは関係がありません。' },
+    { h: '使いかたは3ステップ', p: '① 「設定」で商品と販売開始時刻を保存 ② 「開始」を押してSafariを開いたまま待つ ③ 時刻になったら画面と音でお知らせ。購入と決済はご自身で行います。' },
+    { h: 'まずは「デモを体験」', p: '実際の購入はせず、模擬ストアで流れを試せます。販売の自動操作は、お店の許諾が確認できた範囲だけ有効です。' },
+  ];
+
+  function tutorialHtml(): string {
+    const t = TUTORIAL[tutorialStep];
+    if (!t) return '';
+    const last = tutorialStep === TUTORIAL.length - 1;
+    return `<div class="tut" role="dialog" aria-modal="true" aria-label="はじめの説明"><div class="card">
+      <h2>${esc(t.h)}</h2><p>${esc(t.p)}</p>
+      <div class="dots" aria-hidden="true">${TUTORIAL.map((_, i) => (i === tutorialStep ? '●' : '○')).join('')}</div>
+      <div class="row"><button class="b sub small" data-testid="tut-skip">スキップ</button><button class="b small" data-testid="tut-next">${last ? 'はじめる' : '次へ'}</button></div></div></div>`;
+  }
+
+  function wireTutorial() {
+    const finish = async () => {
+      tutorialStep = -1;
+      prefs = { ...prefs, tutorialDone: true };
+      await savePrefs();
+      render();
+    };
+    on('tut-skip', 'click', finish);
+    on('tut-next', 'click', () => {
+      if (tutorialStep >= TUTORIAL.length - 1) return void finish();
+      tutorialStep += 1;
+      render();
+    });
+  }
+
+  // ---------------------------------------------------------------- デモ
+  function demoPickerHtml(): string {
+    return `<div class="wrap"><div class="sheet" role="dialog" aria-label="デモの選択"><div class="pad">
+      <div class="head"><span class="title">デモを選ぶ</span><button class="ico" data-testid="demo-close" aria-label="閉じる">×</button></div>
+      <p class="note" style="margin-top:0">実際の購入は行いません。模擬ストアの中だけで動きます。</p>
+      ${SCENARIOS.map((s) => `<button class="scn" data-testid="scn-${s.id}"><b>${esc(s.label)}</b><span>${esc(s.description)}</span></button>`).join('')}
+    </div></div></div>`;
+  }
+
+  /**
+   * デモ画面は1度だけ作って使い回す。画面更新のたびに作り直すと、中の模擬ストア(iframe)が
+   * 消えてしまい、在庫復活などの動作が止まるため。
+   */
+  let demoEl: HTMLElement | null = null;
+  function demoOverlay(v: StatusView): HTMLElement {
+    if (demoEl) {
+      if (demoEl.parentNode !== layer) {
+        layer.replaceChildren(demoEl);
+      }
+      const st = demoEl.querySelector('[data-testid="demo-status"]');
+      if (st) {
+        st.textContent = v.label;
+        st.className = `badge ${v.tone}`;
+      }
+      const dt = demoEl.querySelector('[data-testid="demo-detail"]');
+      if (dt) dt.textContent = `${demo?.scenario.description ?? ''} ${v.detail}`;
+      return demoEl;
+    }
+    const el = doc.createElement('div');
+    demoEl = el;
+    layer.replaceChildren(el);
+    el.className = 'overlay';
+    el.innerHTML = `<div class="bar"><span class="title">模擬ストア(デモ)</span><span class="badge ${v.tone}" data-testid="demo-status">${esc(v.label)}</span>
+      <button class="b sub small" data-testid="demo-end" style="flex:none;margin-left:auto;padding:0 14px">終了</button>
+      <div class="detail" style="width:100%;margin:0" data-testid="demo-detail">${esc(demo?.scenario.description ?? '')} ${esc(v.detail)}</div></div><div class="frame" data-testid="demo-frame"></div>`;
+    el.querySelector('[data-testid="demo-end"]')?.addEventListener('click', async () => {
+      await demo?.end();
+      demo = null;
+      demoEl = null;
+      await refresh(true);
+    });
+    return el;
+  }
+
+  async function launchDemo(scenario: Scenario, cfgOverride?: Partial<MockCfg>): Promise<DemoSession> {
+    if (blocked()) throw new Error('license required');
+    demoPicker = false;
+    feedback.unlock().catch(() => undefined); // 選択のタップ内で音を準備する
+    const holder = doc.createElement('div');
+    // オーバーレイを先に描画して iframe の入れ物を確保する
+    demo = { scenario, engine: null as never, end: async () => undefined };
+    render();
+    const frameHost = demoEl?.querySelector<HTMLElement>('[data-testid="demo-frame"]') ?? holder;
+    const session = await startDemo({ doc, container: frameHost, rt, scenario, ...(d.now ? { now: d.now } : {}), ...(cfgOverride ? { cfgOverride } : {}) });
+    demo = session;
+    await refresh(true);
+    return session;
+  }
+
+  // ---------------------------------------------------------------- 時計・カウントダウン
+  function updateClock() {
+    const c = q('clock');
+    const cd = q('countdown');
+    if (!state) return;
+    if (c) c.textContent = toJst(now()).time.slice(0, 8);
+    if (cd) {
+      const r = state.run;
+      cd.textContent = r.running && r.mode === 'live' && r.nextSaleAt ? formatCountdown(r.nextSaleAt - now()) : r.running && r.mode === 'demo' ? 'デモ中' : '--:--:--';
+    }
+    // 販売開始の時刻を過ぎたまま「開始」されていない場合の警告
+  }
+
+  // 販売開始の時刻ちょうどに、販売開始の記録をつける(250ms の確認を待たない)
+  let preciseAt: number | null = null;
+  let preciseTimer: ReturnType<typeof setTimeout> | null = null;
+  function armPrecise() {
+    const at = state?.run.running ? state.run.nextSaleAt : null;
+    if (!at || at === preciseAt) return;
+    const wait = at - now();
+    if (wait < 0 || wait > 3_600_000) return;
+    if (preciseTimer) clearTimeout(preciseTimer);
+    preciseAt = at;
+    preciseTimer = setTimeout(() => {
+      if (!blocked()) void rt.tick();
+    }, wait + 2);
+  }
+
+  let busy = false;
+  async function tick() {
+    if (busy) return;
+    busy = true;
+    try {
+      if (!blocked()) await rt.tick();
+      updateClock();
+      await refresh();
+      armPrecise();
+      ensureController('実行中なのに止まっていたため');
+      if (demo && state) {
+        const v = view();
+        const st = q('demo-status');
+        if (st) {
+          st.textContent = v.label;
+          st.className = `badge ${v.tone}`;
+        }
+        const dt = q('demo-detail');
+        if (dt) dt.textContent = `${demo.scenario.description} ${v.detail}`;
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  // ---------------------------------------------------------------- 画面の見え方・通信(FR-08)
+  function onVisibility() {
+    if (doc.visibilityState === 'hidden') {
+      hiddenAt = now();
+      return;
+    }
+    rt.area.invalidate(); // 他のタブで書き換えられた可能性があるので読み直す
+    const away = hiddenAt === null ? 0 : now() - hiddenAt;
+    hiddenAt = null;
+    if (state?.run.running) {
+      void feedback.acquireWakeLock();
+      if (away > 3000) {
+        const msg = `約${Math.round(away / 1000)}秒間、画面が見えない状態でした。その間は通知が遅れている可能性があります。`;
+        addWarning(msg);
+        void rt.store.addLog({ product: state.activeProduct?.name ?? '-', event: '画面が見えない状態から復帰', state: 'visibility', durationMs: away }, now());
+      }
+    }
+    void tick();
+    void backgroundLicense();
+  }
+  const onOffline = () => {
+    addWarning('通信が切断されました。通信が戻るまで、サイトの表示が更新されない場合があります。');
+    void rt.store.addLog({ product: state?.activeProduct?.name ?? '-', event: '通信が切断', state: 'offline' }, now());
+  };
+  const onOnline = () => {
+    warnings = warnings.filter((w) => !w.startsWith('通信が切断'));
+    void refresh(true);
+  };
+  doc.addEventListener('visibilitychange', onVisibility);
+  win.addEventListener('pageshow', onVisibility);
+  win.addEventListener('offline', onOffline);
+  win.addEventListener('online', onOnline);
+
+  // ---------------------------------------------------------------- 起動
+  if (license) lic = await license.status();
+  if (!blocked()) await rt.service.restore(); // 休止中に販売開始時刻を過ぎていたら、通知して次回へ送る
+  await refresh(true);
+  const started = state as AppState | null;
+  if (started?.run.running && started.run.mode === 'live') void feedback.acquireWakeLock();
+
+  // 登録した商品と同じサイトのページなら、表示内容を読み取って通知する(自動操作は許諾された機能のみ)
+  const adapter = findAdapter(win.location.href);
+  function makeController(): void {
+    if (!adapter || adapter.id === 'mock-store' || blocked()) return;
+    controller?.stop();
+    controller = new Controller({
+      adapter,
+      doc,
+      href: () => win.location.href,
+      bridge: rt.bridge,
+      navigate: (url) => win.location.assign(url),
+      pollMs: 1000,
+      fetch: (input, init) => win.fetch(input, init),
+      onProgress: (p) => showProgress(p),
+    });
+    void controller.start();
+  }
+  makeController();
+  /**
+   * 「開始」したのに、このページの見張りが止まったままなら、作り直す。
+   * (ページを開いたとき実行中でなかった・同じページで「停止→開始」した場合。以前は、再読み込みするまで動かなかった)
+   * 開始ボタンのあと(すぐ)と、定期の確認(2秒に1回まで)から呼ぶ。
+   */
+  let remadeAt = 0;
+  ensureController = (why: string, force = false) => {
+    if (!adapter || adapter.id === 'mock-store' || blocked()) return;
+    if (!state?.run.running || state.run.mode !== 'live') return;
+    if (controller && !controller.dormant) return;
+    if (!force && now() - remadeAt < 2000) return;
+    remadeAt = now();
+    void rt.store.addLog({ product: state.activeProduct?.name ?? '-', event: `このページで見張りを開始(${why})`, state: 'diag' }, now());
+    makeController();
+  };
+
+  layer.addEventListener('input', () => { if (screen === 'settings') settingsDirty = true; });
+  layer.addEventListener('change', () => { if (screen === 'settings') settingsDirty = true; });
+  layerClickDelegate();
+  function layerClickDelegate() {
+    // デモ選択のボタンは描画のたびに作り直されるため、委譲で受ける
+    layer.addEventListener('click', (e) => {
+      const t = (e.target as HTMLElement).closest('[data-testid]') as HTMLElement | null;
+      const id = t?.getAttribute('data-testid') ?? '';
+      if (id.startsWith('scn-')) {
+        const sc = SCENARIOS.find((s) => s.id === id.slice(4));
+        if (sc) void launchDemo(sc);
+      } else if (id === 'demo-close') {
+        demoPicker = false;
+        render();
+      }
+    });
+  }
+
+  const timer = setInterval(() => void tick(), 250);
+  // 認証の更新は、発行から6時間たっていれば行う(30分ごとに確認。販売開始の直前・購入フロー中は避ける)
+  const licenseTimer = setInterval(() => void backgroundLicense(), 30 * 60_000);
+  void backgroundLicense();
+
+  return {
+    rt,
+    host,
+    scenarios: SCENARIOS,
+    license,
+    /** テスト用: 認証の確認・更新を今すぐ行う */
+    checkLicense: () => backgroundLicense(true),
+    tick,
+    runDemo: launchDemo,
+    destroy() {
+      clearInterval(timer);
+      if (preciseTimer) clearTimeout(preciseTimer);
+      clearInterval(licenseTimer);
+      controller?.stop();
+      doc.removeEventListener('visibilitychange', onVisibility);
+      win.removeEventListener('pageshow', onVisibility);
+      win.removeEventListener('offline', onOffline);
+      win.removeEventListener('online', onOnline);
+      host.remove();
+    },
+  };
+}
+
+export { ERROR_GUIDE };
+
+
+
