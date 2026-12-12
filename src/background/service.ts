@@ -182,7 +182,7 @@ export class Service {
       await this.store.setDemoProduct(demoProduct);
       product = demoProduct;
     } else if (this.isFree()) {
-      // 無料版: 商品の登録は要らない(トップページの新着を選ぶ)
+      // 無料版: 商品の登録は要らない(決まった商品の一覧から探す)
       product = freeProduct(await this.store.getProduct());
     } else {
       product = await this.store.getProduct();

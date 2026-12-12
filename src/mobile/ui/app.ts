@@ -16,7 +16,7 @@ import { migrate } from '../runtime/migrate';
 import type { Kv } from '../storage/kv';
 import type { LicenseClient, LicenseStatus } from '../../license/client/client';
 import { CSS } from './styles';
-import { FREE_QUANTITY, FREE_TOP_URL, PAID_PURCHASE_URL, type Tier } from '../../core/tier';
+import { FREE_ITEMS, FREE_QUANTITY, FREE_TOP_URL, PAID_PURCHASE_URL, type Tier } from '../../core/tier';
 
 type Screen = 'main' | 'settings' | 'logs' | 'about';
 /** 設定画面の、2つ目以降のアイテムの入力欄の内容 */
@@ -28,6 +28,7 @@ interface ItemRow {
 }
 
 export const CHANGELOG = [
+  { v: '1.5.7', note: '無料版の商品の選び方を変更(決まった商品の一覧の中から、トップページに出て買えるものを1個。一覧は設定の商品名に表示)。' },
   { v: '1.5.6', note: '無料版を追加(ライセンス未認証のときは無料版。トップページに新しく出た商品を1個。商品名・種類・個数・複数の商品・URLの指定は有料版)。キーを入れると、その場で有料版。' },
   { v: '1.5.5', note: '自動更新の確認用(動作は 1.5.4 と同じ)。' },
   { v: '1.5.4', note: '自動更新に対応(スクリプトに更新の取得先を追加)。動作は 1.5.3 と同じ。' },
@@ -394,7 +395,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     if (!isFree()) return `<div style="margin-top:6px"><span class="badge green" data-testid="tier-badge">有料版</span></div>`;
     return `<div class="box" data-testid="tier">
       <span class="badge orange" data-testid="tier-badge">無料版</span>
-      <p class="note" style="margin:6px 0">無料版は、お店のトップページに、販売開始のあと新しく出た商品を1個だけ探します。商品名・種類・個数・複数のアイテム・URLの指定は、有料版で使えます(入れ直しは不要。ライセンスキーを入れるだけ)。</p>
+      <p class="note" style="margin:6px 0">無料版は、決まった商品(設定の「商品名」に表示)の中から、お店のトップページに出て買えるものを1個だけ探します。商品を選ぶこと、種類・個数・複数のアイテム・URLの指定は、有料版で使えます(入れ直しは不要。ライセンスキーを入れるだけ)。</p>
       <div class="row"><a class="b pink small" data-testid="buy-paid" href="${esc(PAID_PURCHASE_URL)}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">有料版を購入する(note)</a><button class="b sub small" data-testid="to-license">ライセンスキーを入力</button></div>
     </div>`;
   }
@@ -562,7 +563,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <label class="f">${esc(PROFILE.urlLabel)}${tag}<input type="url" inputmode="url" autocomplete="off" data-testid="f-url" value="${esc(free ? FREE_TOP_URL : dv('f-url', p?.url ?? ''))}" placeholder="${esc(PROFILE.urlPlaceholder)}"${lock}>${e('url')}</label>
       <button class="b sub small" data-testid="from-page" style="width:100%;margin-top:6px"${lock}>いま開いているページから登録</button>
       <p class="note" style="margin:0 0 4px" data-testid="url-note">${esc(PROFILE.urlNote)}</p>
-      <label class="f">商品名(複数のときは、1行に1つ。上が優先。どれか1つを含む商品を開く)${tag}<textarea rows="2" data-testid="f-keyword" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '無料版は、新しく出た商品を選びます' : PROFILE.keywordPlaceholder}"${lock}>${free ? '' : esc(dv('f-keyword', p?.titleKeyword ?? ''))}</textarea>${e('titleKeyword')}</label>
+      <label class="f">商品名(複数のときは、1行に1つ。上が優先。どれか1つを含む商品を開く)${tag}<textarea rows="2" data-testid="f-keyword" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${PROFILE.keywordPlaceholder}"${lock}>${free ? esc(FREE_ITEMS.join('\n')) : esc(dv('f-keyword', p?.titleKeyword ?? ''))}</textarea>${e('titleKeyword')}</label>
       <label class="f">種類(任意。1行に1つ。上が優先。売り切れの種類は飛ばす。空なら、最初から選ばれているもの)${tag}<textarea rows="3" data-testid="f-options" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '' : PROFILE.optionPlaceholder}"${lock}>${free ? '' : esc(dv('f-options', (p?.optionKeywords ?? []).join('\n')))}</textarea>${e('optionKeywords')}</label>
       <label class="f">希望数量${tag}<input type="number" inputmode="numeric" min="1" max="99" data-testid="f-qty" value="${esc(free ? String(FREE_QUANTITY) : dv('f-qty', String(p?.quantity ?? 1)))}"${lock}>${e('quantity')}</label>
       <label class="f">価格の上限(円・1点あたり。空欄で上限なし)<input type="number" inputmode="numeric" min="1" data-testid="f-max" value="${esc(dv('f-max', String(p?.maxPrice ?? '')))}">${e('maxPrice')}</label>
@@ -692,7 +693,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
           ? { ...s.product, maxPrice: maxRaw === '' ? null : Number(maxRaw) }
           : maxRaw === ''
             ? null
-            : { id: 'p1', name: '新着の商品', url: FREE_TOP_URL, quantity: FREE_QUANTITY, maxPrice: Number(maxRaw), enabled: true }
+            : { id: 'p1', name: '無料版の対象商品', url: FREE_TOP_URL, quantity: FREE_QUANTITY, maxPrice: Number(maxRaw), enabled: true }
         : null;
       const product: Product | null = free
         ? freeSaved

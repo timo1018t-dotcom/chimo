@@ -98,8 +98,9 @@ test('無料版の制限は内部にも効く: 保存してある有料版の設
   const p = await phone({ seed: { product: saved } });
   await free(p);
   const active = await p.page.evaluate(async () => ((await (window as any).__stockAssist.rt.call({ t: 'state' })).data as any).activeProduct);
-  expect(active).toMatchObject({ url: 'https://www.mellojoyjapan.com/', quantity: 1, maxPrice: 4000, freePick: true });
-  expect(active.titleKeyword).toBeUndefined();
+  expect(active).toMatchObject({ url: 'https://www.mellojoyjapan.com/', quantity: 1, maxPrice: 4000 });
+  expect(active.titleKeyword).toContain('モメンドウフ'); // 決まった一覧
+  expect(active.titleKeyword).not.toContain('鮨'); // 保存してある商品名は使わない
   expect(JSON.parse(p.store.data.get('stock-assist:product')!)).toMatchObject({ titleKeyword: '鮨', quantity: 3 }); // 保存してある設定は変えない
 });
 

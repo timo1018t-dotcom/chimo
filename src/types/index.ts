@@ -32,10 +32,6 @@ export interface Product {
    * 無い・1つだけなら、これまでどおり1つのアイテムとして動く。
    */
   items?: ProductItem[];
-  /**
-   * 無料版(core/tier.ts の freeProduct が作る。保存はしない): 商品名で探さず、「販売開始のあとに、トップページに新しく出た商品」を選ぶ。
-   */
-  freePick?: true;
 }
 
 /** 買うもの1つ分(複数のアイテムを買うとき) */

@@ -66,11 +66,6 @@ export interface FastDeps {
    * 読めない(HTTP エラー)・商品が1件も無いのに全体には有るときは、一覧ページ全体に戻す。
    */
   listSection?: string;
-  /**
-   * 無料版(product.freePick): 販売開始の前から一覧にあった商品の名前(handle)。これ以外の、新しく出た商品を選ぶ。
-   * 渡さないときは、最初に読めた一覧を「前からあった商品」として覚える。
-   */
-  baseline?: string[];
 }
 
 /** 商品のURLから、商品の名前(handle)を取り出す(比べるために、デコードして小文字に) */
@@ -279,10 +274,7 @@ async function runFastCore(product: Product, since: number, policy: FastPathPoli
     return { status: 'failed', reason: 'URLを読めません', cartTouched: false };
   }
   const direct = d.adapter.productKey(base) !== null;
-  const freePick = product.freePick === true && !direct;
-  if (!direct && keywords.length === 0 && !freePick) return { status: 'failed', reason: '商品名がありません', cartTouched: false };
-  /** 無料版: 前からあった商品(これ以外の、新しく出た商品を選ぶ) */
-  let baseline: Set<string> | null = freePick && d.baseline && d.baseline.length > 0 ? new Set(d.baseline.map((h) => handleOf(`/products/${h}`) ?? h)) : null;
+  if (!direct && keywords.length === 0) return { status: 'failed', reason: '商品名がありません', cartTouched: false };
   const variantParam = base.searchParams.get('variant');
   // ?variant= は、商品ページのURLのときだけ使う(一覧ページのURLに付いていても、見つけた別の商品には当てはまらない)
   const preferId = direct && variantParam && /^\d{1,20}$/.test(variantParam) ? Number(variantParam) : null;
@@ -315,7 +307,7 @@ async function runFastCore(product: Product, since: number, policy: FastPathPoli
   };
 
   tr.note(
-    `設定: ${direct ? '商品ページのデータを確認' : '一覧ページから探す'}・商品名=${freePick ? '新着の商品(無料版)' : keywords.join('|') || '-'}・種類=${optionKws.join('|') || '指定なし'}・数量=${product.quantity}・価格上限=${product.maxPrice ?? 'なし'}${preferId !== null ? `・指定の種類ID=${preferId}` : ''}${variantParam && preferId === null ? '・URLの?variant=は使わない(一覧ページのため)' : ''}`,
+    `設定: ${direct ? '商品ページのデータを確認' : '一覧ページから探す'}・商品名=${keywords.join('|') || '-'}・種類=${optionKws.join('|') || '指定なし'}・数量=${product.quantity}・価格上限=${product.maxPrice ?? 'なし'}${preferId !== null ? `・指定の種類ID=${preferId}` : ''}${variantParam && preferId === null ? '・URLの?variant=は使わない(一覧ページのため)' : ''}`,
   );
 
   const check = (res: Response): Response => {
@@ -526,29 +518,7 @@ async function runFastCore(product: Product, since: number, policy: FastPathPoli
         if (!paths.includes(p)) paths.push(p);
       }
     }
-    if (freePick) {
-      // 無料版: 商品名では探さず、前からあった商品以外の「新しく出た商品」を、ページの上から選ぶ
-      const seenHere = new Set<string>();
-      const fresh: string[] = [];
-      for (const l of links) {
-        const h = handleOf(l.href);
-        if (!h || seenHere.has(h)) continue;
-        seenHere.add(h);
-        if (baseline && !baseline.has(h)) {
-          try {
-            fresh.push(new URL(l.href).pathname);
-          } catch {
-            /* 形のおかしいリンクは使わない */
-          }
-        }
-      }
-      if (!baseline) {
-        baseline = seenHere;
-        tr.note(`無料版: 前からある商品${seenHere.size}件を覚えました(これ以外の、新しく出た商品を選びます)`);
-      }
-      paths.push(...fresh.slice(0, 1));
-    }
-    seen = paths.length === 0 ? `商品はまだ一覧に出ていません(一覧の商品${links.length}件)` : `${freePick ? '新しく出た商品' : '商品名に一致'}${paths.length}件。在庫を確認中`;
+    seen = paths.length === 0 ? `商品はまだ一覧に出ていません(一覧の商品${links.length}件)` : `商品名に一致${paths.length}件。在庫を確認中`;
     tr.changed(
       'list',
       `ok|${links.length}|${paths.length}`,

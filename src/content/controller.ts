@@ -3,7 +3,7 @@ import { decide, DEFAULT_FLOW_TIMEOUT_MS, DEFAULT_QUEUE_TIMEOUT_MS } from '../co
 import { ERROR_GUIDE } from '../core/errors';
 import type { NewLog } from '../core/log';
 import { normText, parseKeywordLines } from '../core/text';
-import { handleOf, runFast, type FastDeps, type FastResult } from './fastpath';
+import { runFast, type FastDeps, type FastResult } from './fastpath';
 import { runFastItems } from './fastitems';
 import type {
   Capabilities,
@@ -61,8 +61,6 @@ export interface Progress {
 
 /** ページ移動の理由の記録(sessionStorage) */
 const NAV_KEY = 'stock-assist:nav';
-/** 無料版: 販売開始の前からある商品(タブの保存場所) */
-const FREE_BASELINE_KEY = 'stock-assist:free-baseline';
 
 /** 利用者の設定と、サイトごとの許可から、いま使ってよい機能を決める */
 export function effectiveCaps(adapter: SiteAdapter, autoPurchase: boolean | undefined): Capabilities {
@@ -369,8 +367,7 @@ export class Controller {
     const product = ctx.product as NonNullable<CtxResponse['product']>;
     // 商品名のキーワードは、1行に1つ(複数可)。上の行が優先。どれか1つを含む商品を開く。
     const keywords = parseKeywordLines(product.titleKeyword ?? '').map(normText).filter(Boolean);
-    const freePick = product.freePick === true;
-    if ((keywords.length === 0 && !freePick) || !caps.autoMonitor) return false;
+    if (keywords.length === 0 || !caps.autoMonitor) return false;
     await this.setStatus('waiting');
     const policy = this.d.adapter.reload;
     const last = ctx.run.lastSaleAt;
@@ -379,18 +376,13 @@ export class Controller {
     if (t < last || t - last > policy.windowMs) return true;
     const visited = this.visitedList(ctx);
     let hit: ProductLink | undefined;
-    if (freePick) {
-      // 無料版: 前からあった商品以外の、新しく出た商品を、ページの上から
-      const base = new Set(this.freeBaseline() ?? []);
-      if (base.size > 0) hit = (snap.links ?? []).find((l) => { const h = handleOf(l.href); return !!h && !base.has(h) && !visited.includes(this.pathOf(l.href)); });
-    }
     for (const k of keywords) {
       hit = (snap.links ?? []).find((l) => normText(l.text).includes(k) && !visited.includes(this.pathOf(l.href)));
       if (hit) break;
     }
     if (hit) {
       this.addVisited(ctx, this.pathOf(hit.href));
-      await this.d.bridge.flow({}, 'waiting', { product: product.name, event: freePick ? '商品ページを開く(新しく出た商品・無料版)' : '商品ページを開く(商品名のキーワードに一致)', state: 'waiting' });
+      await this.d.bridge.flow({}, 'waiting', { product: product.name, event: '商品ページを開く(商品名のキーワードに一致)', state: 'waiting' });
       this.progress('商品ページへ', '商品名に一致した商品が見つかりました。商品ページを開きます');
       this.stop();
       this.go(hit.href, '商品名に一致した商品ページを開く');
@@ -417,42 +409,11 @@ export class Controller {
     // カートの中身の確認: いま(時間があれば)と、販売開始の5秒前。
     // 5秒前の確認は、お店への接続を温めておく役目もある(12-08 は、最初の一覧の読み込みだけ 938ms かかった)
     if (delay > 30_000) void this.preflight(ctx, '事前');
-    if (ctx.product?.freePick) this.saveFreeBaseline();
     if (delay > 5_000) {
       this.preTimer = setTimeout(() => {
         this.preTimer = null;
         void this.preflight(ctx, '5秒前');
       }, delay - 5_000);
-    }
-  }
-
-  /**
-   * 無料版: いま開いている一覧(トップページ)にある商品を、「販売開始の前からある商品」として覚える(販売開始の1時間前から)。
-   * 販売開始のあと、これ以外の、新しく出た商品を選ぶ。ページを移動・再読み込みしても使えるように、タブの保存場所に残す。
-   */
-  private saveFreeBaseline(): void {
-    const hs = this.pageHandles();
-    if (hs.length === 0) return;
-    this.ssSet(FREE_BASELINE_KEY, JSON.stringify({ at: this.now(), hs }));
-    void this.d.bridge.flow({}, undefined, { product: '新着の商品(無料版)', event: `無料版: 販売開始の前からある商品${hs.length}件を覚えました`, state: 'diag' });
-  }
-  /** 覚えてある「前からある商品」(なければ、いま開いているページの商品。販売開始の前に開いたページなら同じ意味) */
-  private freeBaseline(): string[] | null {
-    try {
-      const v = JSON.parse(this.ssGet(FREE_BASELINE_KEY) ?? 'null') as { at?: number; hs?: unknown } | null;
-      if (v && typeof v.at === 'number' && this.now() - v.at < 2 * 3_600_000 && Array.isArray(v.hs) && v.hs.length > 0) return v.hs.filter((x): x is string => typeof x === 'string');
-    } catch {
-      /* 読めなければ、いまのページから */
-    }
-    const hs = this.pageHandles();
-    return hs.length > 0 ? hs : null;
-  }
-  private pageHandles(): string[] {
-    try {
-      const snap = this.d.adapter.parse(this.d.doc, new URL(this.d.href()));
-      return [...new Set((snap.links ?? []).map((l) => handleOf(l.href)).filter((h): h is string => !!h))];
-    } catch {
-      return [];
     }
   }
 
@@ -605,9 +566,7 @@ export class Controller {
           r = await runFastItems(product, last, { windowMs: reload.windowMs, intervalMs: reload.intervalMs, maxInFlight: 1, ...(policy.productOnly ? { productOnly: true } : {}) }, deps, '再確認');
         }
       } else {
-        // 無料版: 販売開始の前からあった商品(これ以外の、新しく出た商品を選ぶ)
-        const baseline = fastProduct.freePick ? this.freeBaseline() : null;
-        r = await runFast(fastProduct, last, policy, baseline ? { ...deps, baseline } : deps);
+        r = await runFast(fastProduct, last, policy, deps);
       }
     } catch (e) {
       r = { status: 'failed', reason: e instanceof Error ? e.message : String(e), cartTouched: false };
