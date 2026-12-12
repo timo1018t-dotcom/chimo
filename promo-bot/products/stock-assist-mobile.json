@@ -621,7 +621,9 @@
           "from": "2026-12-13",
           "until": "2026-12-24"
         }
-      }
+      },
+      "approvedHash": "9afdcbe1c1d9efb13ace168a03c0fbadf65b28e647efb343433825098cbbcfd5",
+      "approvedAt": "2026-12-12T16:16:54.376Z"
     },
     {
       "id": "v8-t02",
@@ -636,7 +638,9 @@
           "from": "2026-12-13",
           "until": "2026-12-24"
         }
-      }
+      },
+      "approvedHash": "38b4ac81034e372865491c2f3f3132f06fdcc817935fc29b13a3232d466e804d",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
     },
     {
       "id": "v8-t03",
@@ -651,7 +655,9 @@
           "from": "2026-12-13",
           "until": "2026-12-24"
         }
-      }
+      },
+      "approvedHash": "725a66793d45442c94e48ccc0252504fd4719ddf3670bd0929c8b4efba0cb283",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
     },
     {
       "id": "v8-t04",
@@ -666,7 +672,9 @@
           "from": "2026-12-13",
           "until": "2026-12-24"
         }
-      }
+      },
+      "approvedHash": "57c7f20ac0311b9931ad6d41765fc8a3701f3b1ee6cd79f43bbc1113f2f1dfdf",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
     },
     {
       "id": "v8-t05",
@@ -681,7 +689,9 @@
           "from": "2026-12-13",
           "until": "2026-12-24"
         }
-      }
+      },
+      "approvedHash": "a9a567c5f831f39a451505e1b97931f26c656437c6456a6fd18f84b19a30eac8",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
     },
     {
       "id": "v8-t06",
@@ -696,7 +706,9 @@
           "from": "2026-12-13",
           "until": "2026-12-24"
         }
-      }
+      },
+      "approvedHash": "a03d485a152d0f9f5b6facc90932fff49a14215acf4d10b2ec2209ee9baefbbd",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
     },
     {
       "id": "v8-t07",
@@ -711,7 +723,9 @@
           "from": "2026-12-13",
           "until": "2026-12-24"
         }
-      }
+      },
+      "approvedHash": "7699c17da251a9ec86566cff988a3aa76e3fd4c29df30cbcd37eded7cd951f4e",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
     },
     {
       "id": "v8-t08",
@@ -726,7 +740,9 @@
           "from": "2026-12-13",
           "until": "2026-12-24"
         }
-      }
+      },
+      "approvedHash": "b1c48a195bb810feec992de1d0030ada4725ea1b56c3430291580a9e27b54dde",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
     }
   ]
 }
