@@ -28,10 +28,25 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+      - name: Check Claude OAuth format without logging credentials
+        id: auth
+        shell: python
+        env:
+          RAW: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          import os, re
+          raw = os.environ["RAW"]
+          token = re.sub(r"\s+", "", raw)
+          if not re.fullmatch(r"sk-ant-oat01-[a-zA-Z0-9_-]{40,}", token):
+              raise SystemExit("Expected a single Claude setup-token value. Check secret type or pasted extra text.")
+          print("::add-mask::" + token, flush=True)
+          print("OAuth format OK" if raw == token else "OAuth whitespace normalized")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("oauth=" + token, file=out)
       - name: Run Claude Code
         uses: anthropics/claude-code-action@v1
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ steps.auth.outputs.oauth }}
           claude_args: >-
             --append-system-prompt "Use a dedicated work branch and a pull request.
             Include the changes, test results, and remaining issues in your handoff.
@@ -68,10 +83,10 @@ jobs:
           print("Claude diagnosis: " + category)
           PY
       - name: Probe Claude directly after a diagnostic request
-        if: ${{ failure() && github.event.comment.body == '@claude Claude connection probe' }}
+        if: ${{ failure() && steps.auth.outcome == 'success' && github.event.comment.body == '@claude Claude connection probe' }}
         shell: bash
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.auth.outputs.oauth }}
         run: |
           if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             echo "Direct Claude probe: OAuth secret missing"
