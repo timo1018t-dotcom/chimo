@@ -2,14 +2,14 @@
 
 ```
 あなた ──話す──▶ ChatGPT(専用の GPT「Stock Assist 開発窓口」)
-                    │ あなたの OK のあと、GitHub に依頼(Issue。先頭に @claude)を出す
+                    │ あなたの OK のあと、GitHub に依頼(Issue)を出し、「@claude 」で始まるコメントを書く
                     ▼
                GitHub(chimo)── Claude が作業 ──▶ 変更案(プルリクエスト)と、Issue へのコメント
                     ▲
 ChatGPT が返事と変更案を読んで、あなたに説明する
 ```
 
-- Claude が動くのは、あなたのアカウント(timo1018t-dotcom)が書いた「@claude」入りの依頼だけ。
+- Claude が動くのは、あなたのアカウント(timo1018t-dotcom)が書いた、「@claude 」(半角スペースつき)で始まるコメントだけ(GitHub の `.github/workflows/claude-handoff.yml`。Codex で作って取り込み済みのもの)。
 - Claude は変更案を出すだけ。取り込み(マージ)・本番へのデプロイ・note の公開は、あなたが行う(手元の Claude に頼んでもよい)。
 - 費用: Claude の作業は、あなたの Claude のプランの利用分。GitHub Actions は非公開リポジトリだと月2,000分まで無料。
 
@@ -65,9 +65,9 @@ ChatGPT →「GPT」→「作成する」→「構成」
 ## うまく動かないとき
 - 「Actions」タブで、赤い × の実行を開くと理由が出る。
   - `CLAUDE_CODE_OAUTH_TOKEN` が無い → 1 をやり直す。
-  - 動かない(実行が出ない)→ 依頼の本文に `@claude` が入っているか、あなたのアカウントで作られたか(3 のトークンがあなたのものか)を確かめる。
+  - 動かない(実行が出ない)→ コメントが「@claude 」(半角スペースつき)で始まっているか、あなたのアカウントで書かれたか(3 のトークンがあなたのものか)を確かめる。Issue の本文に書いただけでは動かない。
 - GPT が「権限がない」と言う → 3 の Issues が「Read and write」になっているか、chimo を選んでいるか。
 
 ## 止めたいとき
-- GitHub の chimo →「Actions」→「Claude Code」→「…」→「Disable workflow」。
+- GitHub の chimo →「Actions」→「Claude Code handoff」→「…」→「Disable workflow」。
 - または 3 のトークンを削除する(GPT から依頼を出せなくなる)。

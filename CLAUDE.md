@@ -3,7 +3,7 @@
 ## このリポジトリ
 - Stock Assist Mobile: MellojoyJapan(Shopify)向けの、iPhone の Safari + Userscripts で動く非公式の購入補助スクリプト。note で販売。
 - 今の仕様は `docs/SPEC_CURRENT.md`。無料版は `docs/FREE_TIER.md`。版ごとの変更は `CHANGELOG.md`。版の決まりは `docs/VERSIONING.md`。
-- 依頼は、所有者が ChatGPT を入口にして GitHub の Issue で出す。依頼の文が所有者の要件。分からない点・決めることがあれば、勝手に決めずに Issue のコメントで質問する。
+- 依頼は、所有者が ChatGPT を入口にして GitHub の Issue で出し、「@claude 」で始まるコメントで Claude を動かす(`.github/workflows/claude-handoff.yml`)。依頼の文が所有者の要件。分からない点・決めることがあれば、勝手に決めずに Issue のコメントで質問する。
 
 ## 返し方
 - 変更は、新しいブランチで作り、プルリクエストにする。`main` に直接入れない。

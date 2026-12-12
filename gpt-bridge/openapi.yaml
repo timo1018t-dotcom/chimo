@@ -9,7 +9,7 @@ paths:
   /repos/timo1018t-dotcom/chimo/issues:
     post:
       operationId: createRequest
-      summary: Claude への依頼を、新しい Issue として出す(本文の先頭に @claude を入れる)
+      summary: Claude への依頼の中身を、新しい Issue として出す(このあと replyToRequest で「@claude 」から始まるコメントを書くと、Claude が動く)
       requestBody:
         required: true
         content:
@@ -23,7 +23,7 @@ paths:
                   description: 依頼の短い題名
                 body:
                   type: string
-                  description: 依頼の本文。先頭に「@claude」を入れる
+                  description: 依頼の本文(やってほしいこと・背景・完了の条件・しないこと)
       responses:
         '201':
           description: 作った Issue(number と html_url を所有者に伝える)
@@ -69,7 +69,7 @@ paths:
           description: コメントの一覧
     post:
       operationId: replyToRequest
-      summary: 依頼に追加の指示・回答を書く(Claude に動いてほしいときは本文の先頭に @claude)
+      summary: 依頼にコメントを書く。Claude に動いてほしいときは、本文を「@claude 」(半角スペースつき)で始める
       parameters:
         - name: number
           in: path
