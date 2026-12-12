@@ -8,7 +8,7 @@
 //  5. 同じ文面はクールダウン中は再投稿しない。尽きたら投稿しない(再投稿で埋めない)。
 //  6. 失敗しても再試行しない。停止して記録する。枠は DB の一意制約で1回だけ。
 import type { Deps, Env, Mode, Platform, ProductConfig, PlatformPolicy } from './types.ts';
-import { checkCandidate, pickPost } from './bank.ts';
+import { checkCandidate, isAvailableOn, isSeasonal, pickPost } from './bank.ts';
 import { CATCHUP_MS, HARD_MAX_POSTS_PER_DAY, planDay, type Slot } from './planner.ts';
 import { PRODUCTS } from './products.ts';
 import { claimSlot, countOnDate, finishSlot, getHistory, getSetting, lastUsedAtMs, logEvent, setSetting, slotExists, type SlotRef } from './store.ts';
@@ -123,10 +123,15 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
   const hist = await getHistory(env.DB, product.id, platform, mode);
   const lastAngle = hist.lastBankId ? product.bank.find((b) => b.id === hist.lastBankId)?.angle : undefined;
   const reasons: Record<string, number> = {};
-  let pool = product.bank.filter((b) => b.platforms.includes(platform)).map((post) => ({ post }));
+  // 配信できる日(availability)の外の文面は、選ばない。季節の文面は、期間内なら通年の文面より先に選ぶ。
+  const today = jstDateString(now);
+  let pool = product.bank.filter((b) => b.platforms.includes(platform) && isAvailableOn(b, platform, today)).map((post) => ({ post }));
   let picked: { post: (typeof product.bank)[number]; text: string; linkIsPlaceholder: boolean } | null = null;
   while (pool.length) {
-    const cand = pickPost(pool, hist.map, lastAngle, now.getTime(), policy.cooldownDays ?? product.cooldownDays, deps.rng);
+    const coolDays = policy.cooldownDays ?? product.cooldownDays;
+    const seasonal = pool.filter((x) => isSeasonal(x.post, platform));
+    const cand = (seasonal.length ? pickPost(seasonal, hist.map, lastAngle, now.getTime(), coolDays, deps.rng) : null)
+      ?? pickPost(pool, hist.map, lastAngle, now.getTime(), coolDays, deps.rng);
     if (!cand) break;
     const c = await checkCandidate(cand.post, platform, product, { allowUnapproved, allowPlaceholderLink: mode === 'dry_run' });
     if (c.ok) { picked = { post: cand.post, text: c.text!, linkIsPlaceholder: !!c.linkIsPlaceholder }; break; }

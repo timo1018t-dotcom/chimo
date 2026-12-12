@@ -46,11 +46,12 @@ export function makeDeps(f: typeof fetch, seed = 1): Deps & { sleeps: number[] }
 export const noNetwork = makeFetch(() => { throw new Error('ネットワークに出てはいけない'); });
 
 /** テスト用の製品。文面は承認済みにして返す。 */
-export async function makeProduct(texts: { id?: string; angle?: string; platforms?: ('threads' | 'x')[]; text: string; approve?: boolean }[], over: Partial<ProductConfig> = {}): Promise<ProductConfig> {
+export async function makeProduct(texts: { id?: string; angle?: string; platforms?: ('threads' | 'x')[]; text: string; approve?: boolean; availability?: BankPost['availability'] }[], over: Partial<ProductConfig> = {}): Promise<ProductConfig> {
   const bank: BankPost[] = [];
   let i = 0;
   for (const t of texts) {
     const p: BankPost = { id: t.id ?? `t${i}`, angle: t.angle ?? `a${i}`, platforms: t.platforms ?? ['threads', 'x'], text: t.text };
+    if (t.availability) p.availability = t.availability;
     if (t.approve !== false) p.approvedHash = await approvalHash(p);
     bank.push(p); i++;
   }
