@@ -304,3 +304,36 @@ describe('本番の設定(Threads: 日中に2時間おき)', () => {
     expect(noNetwork.calls).toHaveLength(0);
   }, 60000);
 });
+
+describe('配信できる日(availability)と、季節の文面', () => {
+  const D = (d: string) => new Date(jstMidnightUtcMs(d) + 3600_000);
+  const run = async (p: Awaited<ReturnType<typeof makeProduct>>, dates: string[]) => {
+    const env = baseEnv();
+    const out: string[] = [];
+    for (const d of dates) {
+      const acts = await runTick(env, { now: slotTime(p, 'threads', d), deps: makeDeps(noNetwork.fetch, 5), products: [p] });
+      out.push(acts[0].action === 'planned' ? rows(env, `slot_key LIKE '${d}%' AND status='planned'`)[0].bank_id : 'skip');
+    }
+    return out;
+  };
+  it('季節の文面(until あり)は、期間内なら通年の文面より先に出て、期限の翌日からは出ない。from の前は出ない', async () => {
+    const p = await makeProduct([
+      { id: 'xmas1', text: GOOD(1), availability: { threads: { until: '2026-12-06' } } },
+      { id: 'xmas2', text: GOOD(2), availability: { threads: { until: '2026-12-06' } } },
+      { id: 'all1', text: GOOD(3) },
+      { id: 'all2', text: GOOD(4) },
+      { id: 'later', text: GOOD(5), availability: { threads: { from: '2026-12-07' } } },
+    ]);
+    const seq = await run(p, ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09']);
+    expect(seq.slice(0, 2).sort()).toEqual(['xmas1', 'xmas2']);     // 期間内は、季節の文面が先
+    expect(seq.slice(2)).not.toContain('xmas1');                      // 期限の翌日から出ない
+    expect(seq.slice(2)).not.toContain('xmas2');
+    expect(seq.slice(0, 3)).not.toContain('later');                   // from の前は出ない
+    expect(seq[2]).toMatch(/^all/);                                    // 季節の文面が尽きたら、通年の文面
+    expect(seq.slice(3)).toContain('later');                           // from の日から、補充で使える
+  });
+  it('別のプラットフォームの availability は影響しない', async () => {
+    const p = await makeProduct([{ id: 'a', text: GOOD(1), availability: { x: { until: '2026-12-01' } } }]);
+    expect(await run(p, ['2026-12-04'])).toEqual(['a']);
+  });
+});

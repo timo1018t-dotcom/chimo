@@ -294,27 +294,12 @@
       ],
       "text": "メロジョイ、開始前から待ってるのに何連敗してる？\n\n商品が更新されたら、iPhoneでチェックアウトまで自動で進む。\n\n次の販売、購入ツールを無料で試してみない？\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
       "approvedHash": "612883a4807f6d56cffb85484dbf5e977e1c2293b8fe65718115174e8b8a282f",
-      "approvedAt": "2026-12-12T09:58:57.682Z"
-    },
-    {
-      "id": "v6-x01",
-      "angle": "x-pain",
-      "platforms": [
-        "x"
-      ],
-      "text": "メロジョイ、また売り切れて買えなかった人〜😭\n次の販売までにiPhoneに購入アシスト入れとこ！\n無料だからとりあえず試してみてね📱\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
-      "approvedHash": "8e3878731c968f2642d873d602c5b03e178c0a918def65fffae88b580c163008",
-      "approvedAt": "2026-12-12T14:40:54.982Z"
-    },
-    {
-      "id": "v6-x02",
-      "angle": "x-price",
-      "platforms": [
-        "x"
-      ],
-      "text": "メロジョイの購入ツールに3,000円はさすがに高すぎない？ｗ\n無料版もあるので、まずは使い比べてみてください😂\n浮いたお金でメロジョイ買お〜！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
-      "approvedHash": "d69ac30e711ce693d74bfdba68a1f63cc67b45ec2208e186f6c7e35acb66d5ba",
-      "approvedAt": "2026-12-12T14:40:54.984Z"
+      "approvedAt": "2026-12-12T09:58:57.682Z",
+      "availability": {
+        "x": {
+          "from": "2026-12-25"
+        }
+      }
     },
     {
       "id": "v6-x03",
@@ -324,7 +309,12 @@
       ],
       "text": "メロジョイ好きでiPhone使ってる人に届け〜🫶\n購入アシストの無料版を公開してます！\n期間限定じゃなくて、ずっと無料で使えます🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
       "approvedHash": "04172112c693069085031c2540cde08a465f5c573f66f903b8172af29fc4b9fc",
-      "approvedAt": "2026-12-12T14:40:54.984Z"
+      "approvedAt": "2026-12-12T14:40:54.984Z",
+      "availability": {
+        "x": {
+          "from": "2026-12-25"
+        }
+      }
     },
     {
       "id": "v6-x05",
@@ -334,17 +324,12 @@
       ],
       "text": "メロジョイの販売時間って毎回緊張するよね笑\n少しでも販売前のバタバタを減らせるようにツール作りました😂\n無料なのでよかったら〜！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
       "approvedHash": "57f8785ba68b518fc68cb88b9c143e93c516a1554ffab9fc49cc518196cd0be0",
-      "approvedAt": "2026-12-12T14:40:54.984Z"
-    },
-    {
-      "id": "v6-x06",
-      "angle": "x-update",
-      "platforms": [
-        "x"
-      ],
-      "text": "ツールって作って終わりじゃないんよね🤔\nメロジョイ用の購入アシスト、今後も継続的にアップデートしていきます！\n無料版もあるよ〜🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
-      "approvedHash": "73dd785568a363c42a03c38ee6b84b8c26bbcc0dd7c88950ebcade39be90d28c",
-      "approvedAt": "2026-12-12T14:40:54.984Z"
+      "approvedAt": "2026-12-12T14:40:54.984Z",
+      "availability": {
+        "x": {
+          "from": "2026-12-25"
+        }
+      }
     },
     {
       "id": "v6-x07",
@@ -354,27 +339,12 @@
       ],
       "text": "今の時代、AIもあるしツール開発って以前ほど難しくないんよね。\n最初から何千円も払う必要ある？ｗ\n無料版を作ったので、まずは試してみてください😂\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
       "approvedHash": "4ae17a9bd8723cf61273386fc50b42478e67a69c8e4fae5ca12bda882e026b5f",
-      "approvedAt": "2026-12-12T14:40:54.984Z"
-    },
-    {
-      "id": "v6-x08",
-      "angle": "x-remind",
-      "platforms": [
-        "x"
-      ],
-      "text": "次のメロジョイ、みんな何狙ってる？👀\n販売前の準備に使えるiPhone用のツール公開してます！\n無料だから今のうちに入れとこ📱\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
-      "approvedHash": "a78cf9a781d950ff51acb7d8b6cb90e667f14b60de106bd07ca062a9899a2dbf",
-      "approvedAt": "2026-12-12T14:40:54.985Z"
-    },
-    {
-      "id": "v6-x09",
-      "angle": "x-update",
-      "platforms": [
-        "x"
-      ],
-      "text": "購入ツールって、入れた後のアップデートやサポートも大事だと思うんよね。\n無料版もあるし、継続的に改良してます🙌\n気軽に試してみてください〜！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
-      "approvedHash": "d428ea777a460158aa2fa6630aef56a54972238212ae7e8b943069d4175c0d01",
-      "approvedAt": "2026-12-12T14:40:54.985Z"
+      "approvedAt": "2026-12-12T14:40:54.984Z",
+      "availability": {
+        "x": {
+          "from": "2026-12-25"
+        }
+      }
     },
     {
       "id": "v6-x11",
@@ -384,7 +354,12 @@
       ],
       "text": "メロジョイ用の購入アシスト、もっと使いやすくなるように改良中👀\n無料版も公開してるので、使ってみた感想とか要望も聞きたいです！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
       "approvedHash": "8b8aa3155a943be295972bad79b0dfb10476ae571b62ce48f4ccb96570ba8d14",
-      "approvedAt": "2026-12-12T14:40:54.985Z"
+      "approvedAt": "2026-12-12T14:40:54.985Z",
+      "availability": {
+        "x": {
+          "from": "2026-12-25"
+        }
+      }
     },
     {
       "id": "v6-x13",
@@ -394,7 +369,12 @@
       ],
       "text": "メロジョイの販売開始、うっかり忘れちゃう人へ🥹\n販売時間の通知や事前準備ができるiPhone用のツール作りました！\nまずは無料で使ってみてね📱\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
       "approvedHash": "dbeefa8e9e855936a446a90f9bfab94e271c91e106e6f6ad60cd8b44b5524764",
-      "approvedAt": "2026-12-12T14:40:54.985Z"
+      "approvedAt": "2026-12-12T14:40:54.985Z",
+      "availability": {
+        "x": {
+          "from": "2026-12-25"
+        }
+      }
     },
     {
       "id": "v6-x14",
@@ -404,7 +384,180 @@
       ],
       "text": "メロジョイの購入アシスト、無料で使えるって知ってた？👀\n商品や種類を細かく設定したい人には有料版もあります！\nまずは無料で試して、自分に合うか確認してみて〜！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
       "approvedHash": "5a84e0f6098f8afa5677802d7ebddd40e7b0ecc4cb7ddea85ad221e21b0fe240",
-      "approvedAt": "2026-12-12T14:40:54.985Z"
+      "approvedAt": "2026-12-12T14:40:54.985Z",
+      "availability": {
+        "x": {
+          "from": "2026-12-25"
+        }
+      }
+    },
+    {
+      "id": "v7-x01",
+      "angle": "x-xmas-gift",
+      "platforms": [
+        "x"
+      ],
+      "text": "子供のクリスマスプレゼントにメロジョイを買いたいけど、毎回売り切れちゃう人へ🎄😭\niPhoneで使える購入アシストを作りました！\n無料版あり＆導入で困ったらチャットで相談できます🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "availability": {
+        "x": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "5ba6eb053d5c778525a7b0474df4798768e110076bf789e5a37a9258bbf1e946",
+      "approvedAt": "2026-12-12T14:44:27.146Z"
+    },
+    {
+      "id": "v7-x02",
+      "angle": "x-xmas-price",
+      "platforms": [
+        "x"
+      ],
+      "text": "メロジョイの購入ツールに3,000円は高すぎない？ｗ\nそのお金、子供のクリスマスプレゼントに使ってほしい😂\n無料版もあるので、まずは試してみてください〜！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "availability": {
+        "x": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "655d9b190cbf9c14d66fad8435432fca75e5c8035ebad88de846076ccd4decdc",
+      "approvedAt": "2026-12-12T14:44:27.147Z"
+    },
+    {
+      "id": "v7-x05",
+      "angle": "x-year-hard",
+      "platforms": [
+        "x"
+      ],
+      "text": "メロジョイの購入ツールって難しそうなイメージない？🤔\niPhoneだけで使えるように作りました！\n導入や操作で分からないことがあればチャットで相談できます🙌\n無料なので気軽に試してね！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "ebf31a8afd26bab1047baaa2464c449f7df298b89f613c39086195cf0296f679",
+      "approvedAt": "2026-12-12T14:44:27.147Z"
+    },
+    {
+      "id": "v7-x06",
+      "angle": "x-xmas-money",
+      "platforms": [
+        "x"
+      ],
+      "text": "クリスマスって何かとお金かかるよね😂\nメロジョイの購入ツールにまで数千円使うのはもったいない！\n無料版を作ったので、その分プレゼントに使ってください🎁\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "availability": {
+        "x": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "289dc1ea2ef935a5784e7a4252ca615fc3ce4141e8da3792d7773f609ef97c96",
+      "approvedAt": "2026-12-12T14:44:27.148Z"
+    },
+    {
+      "id": "v7-x07",
+      "angle": "x-xmas-ask",
+      "platforms": [
+        "x"
+      ],
+      "text": "今年のクリスマス、子供からメロジョイをお願いされてる人多そう👀\n販売前の準備に使えるiPhone用ツールを無料公開してます！\nよかったら使ってみてね🎄\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "availability": {
+        "x": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "f9949475fbcffb307f459f9644e911eea2bf2abb6df4d9c06c130dfe62ea67c9",
+      "approvedAt": "2026-12-12T14:44:27.148Z"
+    },
+    {
+      "id": "v7-x08",
+      "angle": "x-year-giveup",
+      "platforms": [
+        "x"
+      ],
+      "text": "メロジョイの購入ツール、使い方が分からなくて諦めてる人いない？🥹\n難しい操作はなるべく減らしてます！\n導入後もチャットで相談できるので、気軽に試してみてね🫶\n無料版はこちら！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "8017c4735436d4961ed71e195e9b4fc5c1606c3da96464ea81a6bbc526e474f3",
+      "approvedAt": "2026-12-12T14:44:27.148Z"
+    },
+    {
+      "id": "v7-x09",
+      "angle": "x-xmas-update",
+      "platforms": [
+        "x"
+      ],
+      "text": "購入ツールって作って売って終わりじゃないと思うんよね🤔\nメロジョイ用の購入アシスト、これからも継続的にアップデートしていきます！\n無料版もあるので、クリスマス前にぜひ🎅\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "availability": {
+        "x": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "399213e185e8835286fd248794763e665939379eb0257dcc9090ce1e02b966a3",
+      "approvedAt": "2026-12-12T14:44:27.148Z"
+    },
+    {
+      "id": "v7-x10",
+      "angle": "x-year-price",
+      "platforms": [
+        "x"
+      ],
+      "text": "メロジョイの購入ツール界隈、価格設定強気すぎて笑ったｗ\n無料版あり、継続アップデート、導入サポートにも対応！\n数千円払う前に試してみてください😂\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "da85a5ba84ea09bee4943e11bd5294319dd327a8a243b2cf2af332b21576df1e",
+      "approvedAt": "2026-12-12T14:44:27.148Z"
+    },
+    {
+      "id": "v7-x11",
+      "angle": "x-xmas-want",
+      "platforms": [
+        "x"
+      ],
+      "text": "子供が欲しがってるメロジョイ、クリスマスまでに用意したいよね🥹🎄\n販売開始に備えるiPhone用の購入アシスト作りました！\n無料だから、とりあえず入れてみて〜\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "availability": {
+        "x": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "645472c9234fd3e60af272ce3d99157665062f045da333c67c96424be2ac1f17",
+      "approvedAt": "2026-12-12T14:44:27.148Z"
+    },
+    {
+      "id": "v7-x13",
+      "angle": "x-xmas-target",
+      "platforms": [
+        "x"
+      ],
+      "text": "次のメロジョイ、みんな何狙ってる？👀\nクリスマスプレゼント用に狙ってる人も多そう🎄\n無料の購入アシスト、今のうちに試してみてね！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "availability": {
+        "x": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "14e2692ecc1482ead1d62a76427b4ca59e6101ad857ba20dc0b0fb466123c393",
+      "approvedAt": "2026-12-12T14:44:27.148Z"
+    },
+    {
+      "id": "v7-x14",
+      "angle": "x-year-gift",
+      "platforms": [
+        "x"
+      ],
+      "text": "メロジョイ好きさんや、子供へのプレゼントを探してる人にもっと使ってもらいたい🥹\n無料版も作ったし、アップデートも続けていきます！\n導入で困ったらチャットで相談してね🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "95826da7d76cf4eb5013b07c20b8f4040297723bd317704824a8db2f6a73b3b2",
+      "approvedAt": "2026-12-12T14:44:27.148Z"
+    },
+    {
+      "id": "v7-x15",
+      "angle": "x-xmas-list",
+      "platforms": [
+        "x"
+      ],
+      "text": "クリスマスプレゼントにメロジョイを考えてる人〜🎅🎁\n・無料版あり、利用期限なし\n・iPhoneだけでOK\n・難しい操作を減らした設計\n・継続アップデート\n・チャットサポート対応\n無料だから、とりあえず入れてみてね🫶\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "availability": {
+        "x": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "5ec779062e0077ca334cf2054a438f8f3ead8978d27330b306b7384070df4479",
+      "approvedAt": "2026-12-12T14:44:27.148Z"
     }
   ]
 }

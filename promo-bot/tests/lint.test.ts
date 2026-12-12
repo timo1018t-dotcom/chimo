@@ -159,3 +159,12 @@ describe('打ち消し: 「期間限定じゃなくて」は、あおりでは�
     expect(rules(lint(BASE + '今すぐ入れてください。'))).toContain('urgency');
   });
 });
+
+describe('プレゼント: 贈り物の話は許し、景品を配る話は止める', () => {
+  it('子供のクリスマスプレゼントは通る。企画・当選・応募・差し上げる・あげます・抽選は止める', () => {
+    expect(rules(lint(BASE + '子供のクリスマスプレゼントに使ってください。'))).not.toContain('engagement');
+    expect(rules(lint(BASE + 'その分プレゼントに使ってください🎁'))).not.toContain('engagement');
+    for (const bad of ['プレゼント企画をします。', '抽選でプレゼントします。', 'プレゼントを差し上げます。', 'フォローしてプレゼントが当たる。', 'プレゼントを応募してください。', '無料でプレゼントあげます。'])
+      expect(rules(lint(BASE + bad))).toContain('engagement');
+  });
+});

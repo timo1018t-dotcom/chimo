@@ -56,6 +56,19 @@ export async function checkCandidate(p: BankPost, platform: Platform, product: P
   return { ok: true, text: r.text, linkIsPlaceholder: r.linkIsPlaceholder };
 }
 
+/** この日(JST)に、このプラットフォームで配信できる文面か。 */
+export function isAvailableOn(p: BankPost, platform: Platform, jstDate: string): boolean {
+  const a = p.availability?.[platform];
+  if (!a) return true;
+  if (a.from && jstDate < a.from) return false;
+  if (a.until && jstDate > a.until) return false;
+  return true;
+}
+/** 季節の文面(until がある)か。配信できる期間内なら、先に選ぶ。 */
+export function isSeasonal(p: BankPost, platform: Platform): boolean {
+  return !!p.availability?.[platform]?.until;
+}
+
 export interface HistoryEntry { bankId: string; lastAtMs: number; angle?: string }
 
 /**

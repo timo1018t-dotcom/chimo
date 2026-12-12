@@ -54,6 +54,11 @@ export interface BankPost {
   /** 所有者が承認した時点の approvalHash(). 文面を変えると一致しなくなり、投稿されない。 */
   approvedHash?: string;
   approvedAt?: string;
+  /**
+   * プラットフォームごとの、配信できる日(JST・YYYY-MM-DD・両端を含む)。範囲の外では選ばれない。
+   * until がある文面は「季節の文面」: その期間のあいだは、通年の文面より先に選ばれる(クリスマスなど)。
+   */
+  availability?: Partial<Record<Platform, { from?: string; until?: string }>>;
 }
 
 export interface Window { startHour: number; endHour: number }
