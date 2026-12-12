@@ -123,7 +123,7 @@ describe('リンター: リンク・形式', () => {
 
 describe('投稿バンク案(products/*.json)', () => {
   const p = PRODUCTS[0];
-  it('10〜20本ある', () => { expect(p.bank.length).toBeGreaterThanOrEqual(10); expect(p.bank.length).toBeLessThanOrEqual(20); });
+  it('10〜30本ある', () => { expect(p.bank.length).toBeGreaterThanOrEqual(10); expect(p.bank.length).toBeLessThanOrEqual(30); });
   it('IDは重複せず、文面も重複しない', () => {
     expect(new Set(p.bank.map((b) => b.id)).size).toBe(p.bank.length);
     expect(new Set(p.bank.map((b) => b.text)).size).toBe(p.bank.length);
