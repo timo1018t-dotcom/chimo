@@ -67,3 +67,52 @@ jobs:
           category = next((name for name, markers in categories if any(marker in report_text for marker in markers)), "unclassified execution failure")
           print("Claude diagnosis: " + category)
           PY
+      - name: Probe Claude directly after a diagnostic request
+        if: ${{ failure() && github.event.comment.body == '@claude Claude connection probe' }}
+        shell: bash
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "Direct Claude probe: OAuth secret missing"
+            exit 0
+          fi
+          probe_dir="$(mktemp -d)"
+          trap 'rm -rf "$probe_dir"' EXIT
+          cd "$probe_dir"
+          status=0
+          timeout 90s npx --yes --package @anthropic-ai/claude-code -- claude \
+            -p 'Reply only with OK.' --output-format json --tools '' \
+            > response.json 2> diagnostic.txt || status=$?
+          python3 - "$status" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          status = int(sys.argv[1])
+          stdout = Path("response.json").read_text(encoding="utf-8", errors="replace")
+          stderr = Path("diagnostic.txt").read_text(encoding="utf-8", errors="replace")
+          try:
+              response = json.loads(stdout)
+          except ValueError:
+              response = {}
+          combined = (stdout + "\n" + stderr).lower()
+          if status == 0 and response.get("result", "").strip() == "OK" and not response.get("is_error"):
+              result = "success"
+          elif status == 124:
+              result = "timeout"
+          elif re.search(r"\b401\b|not logged in|invalid oauth|authentication[_ ]failed|authentication_error", combined):
+              result = "Anthropic rejected authentication"
+          elif re.search(r"\b403\b|permission_denied|forbidden", combined):
+              result = "Anthropic denied access"
+          elif re.search(r"\b429\b|credit balance is too low|rate.limit|usage limit", combined):
+              result = "usage or billing limit"
+          elif "model_not_found" in combined or "invalid model" in combined:
+              result = "model unavailable"
+          elif "npm error" in combined or "npm err!" in combined:
+              result = "CLI installation failed"
+          else:
+              result = "unclassified failure (exit " + str(status) + ")"
+          print("Direct Claude probe: " + result)
+          PY
