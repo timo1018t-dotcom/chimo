@@ -1,0 +1,113 @@
+openapi: 3.1.0
+info:
+  title: Stock Assist への依頼(GitHub Issue)
+  description: ChatGPT から、リポジトリ timo1018t-dotcom/chimo に依頼(Issue)を出し、Claude の返事(コメント)と変更案(プルリクエスト)を読む。
+  version: 1.0.0
+servers:
+  - url: https://api.github.com
+paths:
+  /repos/timo1018t-dotcom/chimo/issues:
+    post:
+      operationId: createRequest
+      summary: Claude への依頼を、新しい Issue として出す(本文の先頭に @claude を入れる)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, body]
+              properties:
+                title:
+                  type: string
+                  description: 依頼の短い題名
+                body:
+                  type: string
+                  description: 依頼の本文。先頭に「@claude」を入れる
+      responses:
+        '201':
+          description: 作った Issue(number と html_url を所有者に伝える)
+    get:
+      operationId: listRequests
+      summary: 最近の依頼(Issue と プルリクエスト)の一覧
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [open, closed, all], default: open }
+        - name: per_page
+          in: query
+          schema: { type: integer, default: 10, maximum: 30 }
+      responses:
+        '200':
+          description: 一覧
+  /repos/timo1018t-dotcom/chimo/issues/{number}:
+    get:
+      operationId: getRequest
+      summary: 依頼(Issue)を1つ読む
+      parameters:
+        - name: number
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Issue
+  /repos/timo1018t-dotcom/chimo/issues/{number}/comments:
+    get:
+      operationId: listReplies
+      summary: 依頼への返事(Claude のコメントなど)を読む
+      parameters:
+        - name: number
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: per_page
+          in: query
+          schema: { type: integer, default: 30, maximum: 100 }
+      responses:
+        '200':
+          description: コメントの一覧
+    post:
+      operationId: replyToRequest
+      summary: 依頼に追加の指示・回答を書く(Claude に動いてほしいときは本文の先頭に @claude)
+      parameters:
+        - name: number
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string }
+      responses:
+        '201':
+          description: 書いたコメント
+  /repos/timo1018t-dotcom/chimo/pulls/{number}:
+    get:
+      operationId: getChange
+      summary: Claude が作った変更案(プルリクエスト)を読む
+      parameters:
+        - name: number
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: プルリクエスト
+  /repos/timo1018t-dotcom/chimo/pulls/{number}/files:
+    get:
+      operationId: listChangedFiles
+      summary: 変更案で変わったファイルの一覧
+      parameters:
+        - name: number
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: ファイルの一覧
