@@ -63,6 +63,10 @@ export interface PlatformPolicy {
   minIntervalHours: number;
   /** この製品・プラットフォームだけ、同一文面の再投稿までの日数を変える(省略時は製品の cooldownDays)。 */
   cooldownDays?: number;
+  /** このプラットフォームでは、これを全部含む文面(リンク込みの最終文面)だけを使う。例: 無料版の note 記事のURL。省略時は制限なし。 */
+  textMustInclude?: string[];
+  /** この正規表現のどれかに当たる文面は使わない(大文字小文字を区別しない)。省略時は制限なし。 */
+  textMustNotMatch?: string[];
 }
 
 export interface ProductConfig {

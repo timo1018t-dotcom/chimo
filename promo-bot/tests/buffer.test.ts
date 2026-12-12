@@ -221,3 +221,49 @@ describe('/status: Buffer の設定状況(値は出さない)', () => {
     expect(await res2.json()).toMatchObject({ x_backend: 'direct', buffer_credentials_present: false, x_backend_conflict: false });
   });
 });
+
+describe('X専用フィルタ(textMustInclude / textMustNotMatch): X だけを、特定の記事への文面に限る', () => {
+  const BODY = (n: number) => GOOD(n).replace('\n{link}', '');
+  const URL_FREE = 'https://note.com/famous_turkey257/n/ne2d21c943c9d';
+  const liveEnv = async () => {
+    const env = baseEnv({ DRY_RUN: 'false', PLATFORMS: 'x', DRYRUN_PLATFORMS: '', X_BACKEND: 'buffer', BUFFER_API_TOKEN: TOKEN, BUFFER_CHANNEL_ID: CH } as any);
+    await setSetting(env.DB, 'live_ack', 'yes', new Date().toISOString());
+    return env;
+  };
+  const withFilter = (p: Awaited<ReturnType<typeof makeProduct>>, f: { textMustInclude?: string[]; textMustNotMatch?: string[] }) => ({ ...p, platforms: { ...p.platforms, x: { ...p.platforms.x!, ...f } } });
+
+  it('URL を含む文面だけが選ばれる。含まない承認済みの文面は、Xには出ない(Threads は制限なし)', async () => {
+    const p0 = await makeProduct([
+      { id: 'paid', text: `${BODY(1)}\n{link}` },
+      { id: 'free', text: `${BODY(2)}\n${URL_FREE}` },
+    ]);
+    const p = withFilter(p0, { textMustInclude: [URL_FREE] });
+    const env = await liveEnv();
+    const f = makeFetch(() => ok());
+    const a = await runTick(env, { now: slotTime(p, 'x', DAY0), deps: makeDeps(f.fetch), products: [p] });
+    expect(a[0]).toMatchObject({ action: 'posted', detail: 'free' });
+    expect(JSON.parse(f.calls[0].body).variables.input.text).toContain(URL_FREE);
+  });
+  it('除外する表現(例: 以前の投稿と同じ書き出し)を含む文面は使わない。使える文面がなければ、何も送らず記録だけ', async () => {
+    const p0 = await makeProduct([{ id: 'dup', text: `無料版を知らずに${BODY(1)}\n${URL_FREE}` }]);
+    const p = withFilter(p0, { textMustInclude: [URL_FREE], textMustNotMatch: ['無料版を知らずに'] });
+    const env = await liveEnv();
+    const a = await runTick(env, { now: slotTime(p, 'x', DAY0), deps: makeDeps(noNetwork.fetch), products: [p] });
+    expect(a[0].action).toBe('skipped');
+    expect(a[0].detail).toContain('platform_filter');
+    expect(rows(env)[0].status).toBe('skipped');
+  });
+  it('正規表現が壊れている設定は、安全側: その文面は使わない', async () => {
+    const p0 = await makeProduct([{ id: 'x1', text: `${BODY(1)}\n${URL_FREE}` }]);
+    const p = withFilter(p0, { textMustNotMatch: ['(['] });
+    const env = await liveEnv();
+    const a = await runTick(env, { now: slotTime(p, 'x', DAY0), deps: makeDeps(noNetwork.fetch), products: [p] });
+    expect(a[0].action).toBe('skipped');
+  });
+  it('フィルタが無ければ、これまでどおり(制限なし)', async () => {
+    const p = await makeProduct([{ id: 'any', text: `${BODY(1)}\n{link}` }]);
+    const env = await liveEnv();
+    const a = await runTick(env, { now: slotTime(p, 'x', DAY0), deps: makeDeps(makeFetch(() => ok()).fetch), products: [p] });
+    expect(a[0].action).toBe('posted');
+  });
+});
