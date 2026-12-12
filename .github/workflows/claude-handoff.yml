@@ -36,3 +36,34 @@ jobs:
             --append-system-prompt "Use a dedicated work branch and a pull request.
             Include the changes, test results, and remaining issues in your handoff.
             Do not merge, deploy, publish externally, or change production settings."
+      - name: Classify a Claude execution failure
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          output = Path(os.environ["RUNNER_TEMP"]) / "claude-execution-output.json"
+          if not output.is_file():
+              print("Claude diagnosis: no execution report")
+              raise SystemExit(0)
+
+          try:
+              report = json.loads(output.read_text(encoding="utf-8"))
+          except (OSError, ValueError):
+              print("Claude diagnosis: execution report unavailable")
+              raise SystemExit(0)
+
+          # Print only a fixed category. The report can contain prompts and tool output.
+          report_text = json.dumps(report, ensure_ascii=False).lower()
+          categories = (
+              ("authentication rejected", ("authentication_failed", "authentication_error", "oauth access token is invalid", "please run /login")),
+              ("usage or billing limit", ("credit balance is too low", "insufficient_quota", "rate_limit_error", "usage limit")),
+              ("model unavailable", ("model_not_found", "does not have access to model", "invalid model")),
+              ("provider unavailable", ("overloaded_error", "service_unavailable", "api_error_status\": 529")),
+          )
+          category = next((name for name, markers in categories if any(marker in report_text for marker in markers)), "unclassified execution failure")
+          print("Claude diagnosis: " + category)
+          PY
