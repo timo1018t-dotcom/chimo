@@ -30,6 +30,12 @@ export interface Env {
   X_CONSUMER_SECRET?: string;
   X_ACCESS_TOKEN?: string;
   X_ACCESS_SECRET?: string;
+  /** X の投稿経路。"buffer" のときだけ Buffer(docs/BUFFER_X.md)。それ以外(未設定を含む)は、これまでどおり X の直接API。Buffer は初期は無効。 */
+  X_BACKEND?: string;
+  /** Buffer の API キー(Secret)。X_BACKEND="buffer" のときだけ使う。 */
+  BUFFER_API_TOKEN?: string;
+  /** Buffer の X チャンネルのID(service が twitter のもの)。 */
+  BUFFER_CHANNEL_ID?: string;
 }
 
 export interface Deps {

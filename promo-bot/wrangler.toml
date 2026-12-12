@@ -31,4 +31,6 @@ migrations_dir = "migrations"
 # 秘密の値は wrangler secret で登録する(コード・リポジトリ・チャットには出さない):
 #   ADMIN_KEY          : 管理用HTTPの合言葉(長いランダム文字列)
 #   THREADS_TOKEN      : Threads の長期トークン(scripts/threads-exchange.mjs の出力をパイプで登録)
-#   X_CONSUMER_KEY / X_CONSUMER_SECRET / X_ACCESS_TOKEN / X_ACCESS_SECRET : X を有効にする場合だけ
+#   X_CONSUMER_KEY / X_CONSUMER_SECRET / X_ACCESS_TOKEN / X_ACCESS_SECRET : X を有効にする場合だけ(X の直接API)
+#   BUFFER_API_TOKEN / BUFFER_CHANNEL_ID : X を Buffer 経由にする場合だけ(上の X の4つとは排他。docs/BUFFER_X.md)。
+#     Buffer 経由にするには、[vars] に X_BACKEND = "buffer" を足す。未設定なら、Buffer は使わない(初期は無効)。
