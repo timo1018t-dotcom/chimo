@@ -57,7 +57,16 @@
         }
       ],
       "minIntervalHours": 4,
-      "cooldownDays": 14
+      "cooldownDays": 14,
+      "textMustInclude": [
+        "https://note.com/famous_turkey257/n/ne2d21c943c9d"
+      ],
+      "textMustNotMatch": [
+        "無料版を知らずに",
+        "(お店|店舗|メロジョイ|Mellojoy)[^。\\n]{0,10}自動(操作|購入|化)[^。\\n]{0,10}(推奨|おすすめ|お薦め|許可)",
+        "(確実|必ず|絶対)[^。\\n]{0,6}(買え|買う|購入|ゲット)",
+        "(購入|買える)[^。\\n]{0,4}(保証|約束)"
+      ]
     }
   },
   "bank": [
@@ -275,6 +284,17 @@
       "text": "メロジョイの在庫更新は、毎日12時。狙う商品は決まっていますか？👀\n購入ツールの設定は、前日までに済ませておくと安心です。\n{link}",
       "approvedHash": "acd19eda454fdfab0c63c6cda8552708aee98fec7459d800b5c6811103bc1a83",
       "approvedAt": "2026-12-12T08:00:59.700Z"
+    },
+    {
+      "id": "v4-f1",
+      "angle": "free",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "メロジョイ、開始前から待ってるのに何連敗してる？\n\n商品が更新されたら、iPhoneでチェックアウトまで自動で進む。\n\n次の販売、購入ツールを無料で試してみない？\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "612883a4807f6d56cffb85484dbf5e977e1c2293b8fe65718115174e8b8a282f",
+      "approvedAt": "2026-12-12T09:58:57.682Z"
     }
   ]
 }

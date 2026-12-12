@@ -18,7 +18,9 @@ DRY_RUN = "false"
 # 有効にするプラットフォーム(カンマ区切り)。X は有料(従量課金)なので自動投稿せず、手動投稿用の文面の記録だけ(下の DRYRUN_PLATFORMS)。
 PLATFORMS = "threads,x"
 # ここに入れたプラットフォームは、実投稿モードでも常にドライラン(記録だけ)。X を自動投稿に切り替えるときは、これを空にする(有料。docs/RESEARCH_PLATFORMS.md)。
-DRYRUN_PLATFORMS = "x"
+DRYRUN_PLATFORMS = ""
+# X の投稿経路。"buffer" のとき Buffer 経由(docs/BUFFER_X.md)。未設定なら X の直接API。
+X_BACKEND = "buffer"
 
 [[d1_databases]]
 binding = "DB"
