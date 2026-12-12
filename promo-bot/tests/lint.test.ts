@@ -149,3 +149,13 @@ describe('投稿バンク案(products/*.json)', () => {
     for (const b of p.bank) if (b.approvedHash) expect(b.approvedHash, b.id).toBe(await approvalHash(b));
   });
 });
+
+describe('打ち消し: 「期間限定じゃなくて」は、あおりではない', () => {
+  it('「期間限定じゃなくて、ずっと無料」は通る。打ち消しのない「期間限定」「今だけ」は、これまでどおり止める', () => {
+    expect(rules(lint(BASE + '期間限定じゃなくて、ずっと無料で使えます。'))).not.toContain('urgency');
+    expect(rules(lint(BASE + '期間限定ではなく、ずっと無料で使えます。'))).not.toContain('urgency');
+    expect(rules(lint(BASE + '期間限定で無料公開中です。'))).toContain('urgency');
+    expect(rules(lint(BASE + '今だけ無料です。'))).toContain('urgency');
+    expect(rules(lint(BASE + '今すぐ入れてください。'))).toContain('urgency');
+  });
+});
