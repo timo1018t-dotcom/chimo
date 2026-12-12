@@ -160,6 +160,7 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
 
   let bufferStatus: string | null = null;
   let publish: () => Promise<string>;
+  let tagNote: string | null = null; // Threads: トピックタグが断られて、タグなしで投稿したときの記録
   if (platform === 'threads') {
     const tok = tokenState ?? (await loadThreadsToken(env, now, deps));
     if (tok.status !== 'ok' || !tok.token) return fail(`threads_token_${tok.status}`, true);
@@ -172,7 +173,7 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
     }
     const token = tok.token;
     const uid = userId;
-    publish = () => publishThreads({ token, userId: uid, text: picked.text }, deps);
+    publish = () => publishThreads({ token, userId: uid, text: picked.text, topicTag: picked.post.topicTag ?? policy.topicTag, onTagRejected: (m) => { tagNote = `topic_tag_rejected: ${m}`.slice(0, 300); } }, deps);
   } else if (xBackend(env) === 'buffer') {
     // Buffer 経由。X の直接API の資格情報が1つでも入っていたら、どちらを使うか分からないので、投稿しない(排他)。
     if (hasDirectXCreds(env)) return fail('x_backend_conflict: Buffer と X の直接API の両方が設定されている', true);
@@ -194,7 +195,8 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
   if (!claimed) return { ...base, action: 'noop', detail: 'already_claimed' };
   try {
     const remoteId = await publish();
-    await finishSlot(env.DB, ref, 'posted', remoteId, bufferStatus ? `buffer_status=${bufferStatus}` : null);
+    if (tagNote) await logEvent(env.DB, 'warn', 'topic_tag_rejected', `${platform}: ${tagNote}`, nowIso);
+    await finishSlot(env.DB, ref, 'posted', remoteId, bufferStatus ? `buffer_status=${bufferStatus}` : tagNote);
     return { ...base, action: 'posted', detail: picked.post.id, text: picked.text };
   } catch (e) {
     if (e instanceof ResultUnknownError) {

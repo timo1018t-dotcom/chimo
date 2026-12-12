@@ -31,9 +31,28 @@ export async function fetchThreadsUserId(token: string, deps: Deps): Promise<str
   return String(body.id);
 }
 
-export async function publishThreads(a: { token: string; userId: string; text: string }, deps: Deps): Promise<string> {
+/** トピックタグとして使える文字列か(1〜50文字・ピリオドとアンパサンドは不可)。 */
+export function validTopicTag(t: string | undefined): t is string {
+  return !!t && [...t].length >= 1 && [...t].length <= 50 && !/[.&]/.test(t);
+}
+
+export async function publishThreads(a: { token: string; userId: string; text: string; topicTag?: string; onTagRejected?: (msg: string) => void }, deps: Deps): Promise<string> {
   const form = (o: Record<string, string>) => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() });
-  const c = await graph(deps, `${THREADS_BASE}/${a.userId}/threads`, form({ media_type: 'TEXT', text: a.text, access_token: a.token }), a.token);
+  const url = `${THREADS_BASE}/${a.userId}/threads`;
+  const base = { media_type: 'TEXT', text: a.text, access_token: a.token };
+  let c: Record<string, any>;
+  if (validTopicTag(a.topicTag)) {
+    try {
+      c = await graph(deps, url, form({ ...base, topic_tag: a.topicTag }), a.token);
+    } catch (e) {
+      // タグが原因で、コンテナの作成が断られたときだけ、タグなしで1回つくり直す。コンテナの作成は、まだ公開ではない(何も投稿されていない)ので、二重投稿にならない。
+      if (!(e instanceof PlatformError) || !/^threads_http_4\d\d:/.test(e.message)) throw e;
+      a.onTagRejected?.(e.message);
+      c = await graph(deps, url, form(base), a.token);
+    }
+  } else {
+    c = await graph(deps, url, form(base), a.token);
+  }
   if (!c.id) throw new PlatformError('threads_container_no_id');
   await deps.sleep(THREADS_PUBLISH_WAIT_MS);
   const p = await graph(deps, `${THREADS_BASE}/${a.userId}/threads_publish`, form({ creation_id: String(c.id), access_token: a.token }), a.token);

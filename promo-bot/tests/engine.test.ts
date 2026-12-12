@@ -337,3 +337,72 @@ describe('配信できる日(availability)と、季節の文面', () => {
     expect(await run(p, ['2026-12-04'])).toEqual(['a']);
   });
 });
+
+describe('Threads のトピックタグ(topic_tag)', () => {
+  const liveEnv = async () => {
+    const env = baseEnv({ DRY_RUN: 'false', THREADS_TOKEN: 'LONGLIVEDTOKEN-secret-0123456789', THREADS_USER_ID: '1234' });
+    await setSetting(env.DB, 'live_ack', 'yes', new Date().toISOString());
+    return env;
+  };
+  const withTag = async (tag?: string) => { const p = await makeProduct([{ text: GOOD(1) }]); if (tag !== undefined) p.platforms.threads!.topicTag = tag; return p; };
+  const last = (c: { url: string }[]) => c.map((x) => x.url.split('/').slice(-1)[0]);
+
+  it('設定があれば、コンテナ作成に topic_tag を付ける(日本語もそのまま)。1回で公開できる', async () => {
+    const p = await withTag('メロジョイ');
+    const f = makeFetch((c) => (c.url.endsWith('/threads_publish') ? { body: { id: 'POST1' } } : { body: { id: 'C1' } }));
+    const a = await runTick(await liveEnv(), { now: slotTime(p, 'threads', DAY0), deps: makeDeps(f.fetch), products: [p] });
+    expect(a[0].action).toBe('posted');
+    expect(last(f.calls)).toEqual(['threads', 'threads_publish']);
+    expect(new URLSearchParams(f.calls[0].body).get('topic_tag')).toBe('メロジョイ');
+    expect(new URLSearchParams(f.calls[1].body).get('topic_tag')).toBeNull();
+  });
+  it('文面ごとの topicTag が、プラットフォームの設定より優先される', async () => {
+    const p = await makeProduct([{ text: GOOD(1) }]);
+    p.platforms.threads!.topicTag = 'メロジョイ';
+    p.bank[0].topicTag = 'クリスマスプレゼント';
+    const f = makeFetch((c) => (c.url.endsWith('/threads_publish') ? { body: { id: 'P' } } : { body: { id: 'C' } }));
+    const a = await runTick(await liveEnv(), { now: slotTime(p, 'threads', DAY0), deps: makeDeps(f.fetch), products: [p] });
+    expect(a[0].action).toBe('posted');
+    expect(new URLSearchParams(f.calls[0].body).get('topic_tag')).toBe('クリスマスプレゼント');
+  });
+  it('設定がなければ、topic_tag を付けない。使えないタグ(ピリオド・&・51文字)も付けない', async () => {
+    for (const tag of [undefined, 'a.b', 'a&b', 'あ'.repeat(51)]) {
+      const p = await withTag(tag);
+      const f = makeFetch((c) => (c.url.endsWith('/threads_publish') ? { body: { id: 'P' } } : { body: { id: 'C' } }));
+      const a = await runTick(await liveEnv(), { now: slotTime(p, 'threads', DAY0), deps: makeDeps(f.fetch), products: [p] });
+      expect(a[0].action).toBe('posted');
+      expect(f.calls[0].body).not.toContain('topic_tag');
+    }
+  });
+  it('タグが原因でコンテナの作成が断られたら、タグなしでつくり直して投稿する。記録を残し、停止しない。公開は1回だけ', async () => {
+    const p = await withTag('メロジョイ');
+    const env = await liveEnv();
+    const f = makeFetch((c) => {
+      if (c.url.endsWith('/threads_publish')) return { body: { id: 'POST1' } };
+      if (c.body.includes('topic_tag')) return { status: 400, body: { error: { message: 'Invalid topic_tag', code: 100 } } };
+      return { body: { id: 'C1' } };
+    });
+    const a = await runTick(env, { now: slotTime(p, 'threads', DAY0), deps: makeDeps(f.fetch), products: [p] });
+    expect(a[0].action).toBe('posted');
+    expect(last(f.calls)).toEqual(['threads', 'threads', 'threads_publish']);
+    expect(f.calls[1].body).not.toContain('topic_tag');
+    expect(f.calls.filter((x) => x.url.endsWith('/threads_publish'))).toHaveLength(1);
+    const row = (env as any).DB.raw.prepare("SELECT status, detail FROM post_log WHERE platform='threads' AND status='posted'").get();
+    expect(row.detail).toContain('topic_tag_rejected');
+    const ev = (env as any).DB.raw.prepare("SELECT kind FROM event_log WHERE kind='topic_tag_rejected'").all();
+    expect(ev).toHaveLength(1);
+  });
+  it('タグなしでも断られる(トークン切れなど)なら、これまでどおり失敗して停止する。ネットワーク失敗では、つくり直さない', async () => {
+    const p = await withTag('メロジョイ');
+    const env = await liveEnv();
+    const f = makeFetch(() => ({ status: 400, body: { error: { message: 'bad', code: 190 } } }));
+    const a = await runTick(env, { now: slotTime(p, 'threads', DAY0), deps: makeDeps(f.fetch), products: [p] });
+    expect(a[0].action).toBe('failed');
+    expect(f.calls.filter((x) => x.url.endsWith('/threads_publish'))).toHaveLength(0);
+    const p2 = await withTag('メロジョイ');
+    const f2 = makeFetch(() => { throw new Error('boom'); });
+    const a2 = await runTick(await liveEnv(), { now: slotTime(p2, 'threads', DAY0), deps: makeDeps(f2.fetch), products: [p2] });
+    expect(a2[0].action).toBe('failed');
+    expect(f2.calls).toHaveLength(1);
+  });
+});

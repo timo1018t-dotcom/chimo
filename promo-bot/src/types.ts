@@ -58,6 +58,8 @@ export interface BankPost {
    * プラットフォームごとの、配信できる日(JST・YYYY-MM-DD・両端を含む)。範囲の外では選ばれない。
    * until がある文面は「季節の文面」: その期間のあいだは、通年の文面より先に選ばれる(クリスマスなど)。
    */
+  /** Threads のトピックタグ(この文面だけ。省略時は、プラットフォームの設定 topicTag)。承認の対象ではない。 */
+  topicTag?: string;
   availability?: Partial<Record<Platform, { from?: string; until?: string }>>;
 }
 
@@ -68,6 +70,8 @@ export interface PlatformPolicy {
   minIntervalHours: number;
   /** この製品・プラットフォームだけ、同一文面の再投稿までの日数を変える(省略時は製品の cooldownDays)。 */
   cooldownDays?: number;
+  /** Threads のトピックタグ(API の topic_tag)。1〜50文字・ピリオドとアンパサンド不可。省略時は付けない。 */
+  topicTag?: string;
   /** このプラットフォームでは、これを全部含む文面(リンク込みの最終文面)だけを使う。例: 無料版の note 記事のURL。省略時は制限なし。 */
   textMustInclude?: string[];
   /** この正規表現のどれかに当たる文面は使わない(大文字小文字を区別しない)。省略時は制限なし。 */

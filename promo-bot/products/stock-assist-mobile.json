@@ -42,7 +42,8 @@
         }
       ],
       "minIntervalHours": 1.5,
-      "cooldownDays": 2
+      "cooldownDays": 2,
+      "topicTag": "メロジョイ"
     },
     "x": {
       "postsPerDay": 1,
@@ -606,6 +607,142 @@
       },
       "approvedHash": "7ea485f6640bb3fc0ac7b27086334c6f1f6aa1d4890d3b9bd932eaea24747a00",
       "approvedAt": "2026-12-12T14:47:54.716Z"
+    },
+    {
+      "id": "v8-t01",
+      "angle": "t-xmas-empathy",
+      "platforms": [
+        "threads"
+      ],
+      "text": "子供のクリスマスプレゼントにメロジョイが欲しいのに、全然買えないパパ・ママさんへ😭🎄\n\niPhoneで使える購入アシストを作りました！\n\n無料版あり！入れ方は約2分の動画で紹介してます🙌\n\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "topicTag": "クリスマスプレゼント",
+      "availability": {
+        "threads": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "9afdcbe1c1d9efb13ace168a03c0fbadf65b28e647efb343433825098cbbcfd5",
+      "approvedAt": "2026-12-12T16:16:54.376Z"
+    },
+    {
+      "id": "v8-t02",
+      "angle": "t-xmas-santa",
+      "platforms": [
+        "threads"
+      ],
+      "text": "メロジョイが買えなくて困ってるサンタさんいませんか？🎅😭\n\niPhoneだけで使える購入アシストを公開してます！\n\n無料なので気軽に試してみてください🎁\n\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "topicTag": "クリスマスプレゼント",
+      "availability": {
+        "threads": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "38b4ac81034e372865491c2f3f3132f06fdcc817935fc29b13a3232d466e804d",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
+    },
+    {
+      "id": "v8-t03",
+      "angle": "t-xmas-wish",
+      "platforms": [
+        "threads"
+      ],
+      "text": "子供にクリスマスプレゼントはメロジョイがいい！って言われたものの、全然買えない…🥲\n\nそんなパパ・ママさん向けに、iPhone用の購入アシストを作りました！\n\n無料版はこちら👇\n\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "topicTag": "クリスマスプレゼント",
+      "availability": {
+        "threads": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "725a66793d45442c94e48ccc0252504fd4719ddf3670bd0929c8b4efba0cb283",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
+    },
+    {
+      "id": "v8-t04",
+      "angle": "t-xmas-easy",
+      "platforms": [
+        "threads"
+      ],
+      "text": "クリスマスプレゼントにメロジョイを狙ってる方へ🎄\n\niPhoneだけでOK！\n\n難しい設定が苦手な方も、入れ方は約2分の動画で紹介してます🙌\n\nまずは無料で試してみてください！\n\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "topicTag": "クリスマスプレゼント",
+      "availability": {
+        "threads": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "57c7f20ac0311b9931ad6d41765fc8a3701f3b1ee6cd79f43bbc1113f2f1dfdf",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
+    },
+    {
+      "id": "v8-t05",
+      "angle": "t-xmas-price",
+      "platforms": [
+        "threads"
+      ],
+      "text": "クリスマスプレゼントを買うためのツールに3,000円って、さすがに高くない？😂\n\nメロジョイ用の無料版を作りました！\n\n浮いたお金は子供へのプレゼントに使ってください🎁\n\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "topicTag": "クリスマスプレゼント",
+      "availability": {
+        "threads": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "a9a567c5f831f39a451505e1b97931f26c656437c6456a6fd18f84b19a30eac8",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
+    },
+    {
+      "id": "v8-t06",
+      "angle": "t-xmas-tweet",
+      "platforms": [
+        "threads"
+      ],
+      "text": "今年はメロジョイをお願いされてるサンタさん、多そうだな〜🎅\n\n販売前の準備に使えるiPhone用ツールを無料公開してます！\n\nよかったら使ってみてください🫶\n\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "topicTag": "クリスマスプレゼント",
+      "availability": {
+        "threads": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "a03d485a152d0f9f5b6facc90932fff49a14215acf4d10b2ec2209ee9baefbbd",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
+    },
+    {
+      "id": "v8-t07",
+      "angle": "t-xmas-busy",
+      "platforms": [
+        "threads"
+      ],
+      "text": "仕事や家事の合間にメロジョイの販売時間をチェックするの、大変じゃない？😭\n\nクリスマスプレゼントの準備に、iPhone用の購入アシストをどうぞ！\n\n無料版あります🎄\n\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "topicTag": "クリスマスプレゼント",
+      "availability": {
+        "threads": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "7699c17da251a9ec86566cff988a3aa76e3fd4c29df30cbcd37eded7cd951f4e",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
+    },
+    {
+      "id": "v8-t08",
+      "angle": "t-xmas-safe",
+      "platforms": [
+        "threads"
+      ],
+      "text": "クリスマスまでにメロジョイを用意したいパパ・ママさんへ🎁\n\n🎄 無料版あり\n🎄 iPhoneだけでOK\n🎄 継続アップデート\n🎄 入れ方は約2分の動画で紹介してます\n\n気軽に試してみてください！\n\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "topicTag": "クリスマスプレゼント",
+      "availability": {
+        "threads": {
+          "from": "2026-12-13",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "b1c48a195bb810feec992de1d0030ada4725ea1b56c3430291580a9e27b54dde",
+      "approvedAt": "2026-12-12T16:16:54.378Z"
     }
   ]
 }
