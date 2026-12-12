@@ -7,7 +7,7 @@
 //   POST /live/off        実投稿の許可を取り消す(ドライランに戻る)
 //   POST /run[?at=ISO8601] Cron と同じ処理を、今すぐ1回(枠の時刻が来ていなければ何も起きない)。at はドライラン限定
 import type { Deps, Env, Platform } from './types.ts';
-import { defaultDeps, enabledPlatforms, haltReason, haltPlatform, LIVE_CONFIRM_PHRASE, modeOf, runTick } from './engine.ts';
+import { defaultDeps, enabledPlatforms, haltReason, haltPlatform, hasDirectXCreds, LIVE_CONFIRM_PHRASE, modeOf, runTick, xBackend } from './engine.ts';
 import { PRODUCTS } from './products.ts';
 import { checkCandidate, isApproved } from './bank.ts';
 import { deleteSetting, getSetting, logEvent, setSetting } from './store.ts';
@@ -52,6 +52,9 @@ export async function handleRequest(req: Request, env: Env, deps: Deps = default
       force_halt: env.FORCE_HALT === 'true', halts, platforms: enabledPlatforms(env),
       threads_token: { present: !!(await getSetting(db, 'threads_token')), expires_at: await getSetting(db, 'threads_token_expires_at'), refreshed_at: await getSetting(db, 'threads_token_refreshed_at') },
       x_credentials_present: !!(env.X_CONSUMER_KEY && env.X_CONSUMER_SECRET && env.X_ACCESS_TOKEN && env.X_ACCESS_SECRET),
+      x_backend: xBackend(env),
+      buffer_credentials_present: !!(env.BUFFER_API_TOKEN && env.BUFFER_CHANNEL_ID),
+      x_backend_conflict: xBackend(env) === 'buffer' && hasDirectXCreds(env),
       stuck_posting_rows: stale.results, today_slots_jst: today, recent_posts: recent.results, recent_events: events.results,
     });
   }

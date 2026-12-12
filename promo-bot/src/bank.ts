@@ -1,5 +1,5 @@
 // 投稿バンク: 承認の検証・文面の組み立て・選び方。
-import type { BankPost, Platform, ProductConfig } from './types.ts';
+import type { BankPost, Platform, PlatformPolicy, ProductConfig } from './types.ts';
 import { lintPost, type LintResult } from './lint.ts';
 import { sha256Hex } from './text.ts';
 
@@ -27,6 +27,18 @@ export function renderPost(p: BankPost, product: ProductConfig, opts: { allowPla
   return { text: t, linkIsPlaceholder };
 }
 
+/** プラットフォームごとの、文面の絞り込み(X を、特定の記事への文面だけに限る、など)。合わなければ理由を返す。 */
+export function platformTextFilter(text: string, policy: PlatformPolicy | undefined): string | null {
+  if (!policy) return null;
+  for (const must of policy.textMustInclude ?? []) if (!text.includes(must)) return `must_include:${must}`;
+  for (const src of policy.textMustNotMatch ?? []) {
+    let re: RegExp;
+    try { re = new RegExp(src, 'i'); } catch { return `bad_filter_regex:${src}`; } // 壊れた設定は、安全側(使わない)
+    if (re.test(text)) return `must_not_match:${src}`;
+  }
+  return null;
+}
+
 export interface CandidateCheck { ok: boolean; reason?: string; lint?: LintResult }
 
 /** この文面を、このプラットフォームで投稿してよいか(対象・承認・リンター)。 */
@@ -40,6 +52,7 @@ export async function checkCandidate(p: BankPost, platform: Platform, product: P
   const fin = lintPost(r.text, { platform, product, template: false });
   // ドライランのダミーリンクは、ドメイン検査だけ免除する(note.com は許可リストに入っている)
   if (!fin.ok) return { ok: false, reason: 'lint_final', lint: fin };
+  if (platformTextFilter(r.text, product.platforms[platform])) return { ok: false, reason: 'platform_filter' };
   return { ok: true, text: r.text, linkIsPlaceholder: r.linkIsPlaceholder };
 }
 

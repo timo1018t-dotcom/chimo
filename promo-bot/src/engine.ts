@@ -15,6 +15,7 @@ import { claimSlot, countOnDate, finishSlot, getHistory, getSetting, lastUsedAtM
 import { jstDateString } from './text.ts';
 import { fetchThreadsUserId, publishThreads, PlatformError, scrub } from './adapters/threads.ts';
 import { publishX } from './adapters/x.ts';
+import { publishBuffer, ResultUnknownError } from './adapters/buffer.ts';
 import { loadThreadsToken, type TokenState } from './threadsToken.ts';
 
 export type ActionKind = 'noop' | 'planned' | 'posted' | 'skipped' | 'failed';
@@ -29,6 +30,14 @@ export function defaultDeps(): Deps {
 export function enabledPlatforms(env: Env): Platform[] {
   const list = (env.PLATFORMS ?? 'threads').split(',').map((s) => s.trim().toLowerCase());
   return (['threads', 'x'] as Platform[]).filter((p) => list.includes(p));
+}
+
+/** X の投稿経路。"buffer" と書いたときだけ Buffer。それ以外は直接API(これまでの動作)。 */
+export function xBackend(env: Env): 'buffer' | 'direct' {
+  return (env.X_BACKEND ?? '').trim().toLowerCase() === 'buffer' ? 'buffer' : 'direct';
+}
+export function hasDirectXCreds(env: Env): boolean {
+  return !!(env.X_CONSUMER_KEY || env.X_CONSUMER_SECRET || env.X_ACCESS_TOKEN || env.X_ACCESS_SECRET);
 }
 
 export async function modeOf(env: Env): Promise<Mode> {
@@ -144,6 +153,7 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
     return { ...base, action: 'failed', detail };
   };
 
+  let bufferStatus: string | null = null;
   let publish: () => Promise<string>;
   if (platform === 'threads') {
     const tok = tokenState ?? (await loadThreadsToken(env, now, deps));
@@ -158,6 +168,16 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
     const token = tok.token;
     const uid = userId;
     publish = () => publishThreads({ token, userId: uid, text: picked.text }, deps);
+  } else if (xBackend(env) === 'buffer') {
+    // Buffer 経由。X の直接API の資格情報が1つでも入っていたら、どちらを使うか分からないので、投稿しない(排他)。
+    if (hasDirectXCreds(env)) return fail('x_backend_conflict: Buffer と X の直接API の両方が設定されている', true);
+    const { BUFFER_API_TOKEN: token, BUFFER_CHANNEL_ID: channelId } = env;
+    if (!token || !channelId) return fail('buffer_credentials_missing', true);
+    publish = async () => {
+      const r = await publishBuffer({ creds: { token, channelId }, text: picked.text }, deps);
+      bufferStatus = r.status;
+      return r.id;
+    };
   } else {
     const { X_CONSUMER_KEY: ck, X_CONSUMER_SECRET: cs, X_ACCESS_TOKEN: at, X_ACCESS_SECRET: as } = env;
     if (!ck || !cs || !at || !as) return fail('x_credentials_missing', true);
@@ -169,9 +189,16 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
   if (!claimed) return { ...base, action: 'noop', detail: 'already_claimed' };
   try {
     const remoteId = await publish();
-    await finishSlot(env.DB, ref, 'posted', remoteId, null);
+    await finishSlot(env.DB, ref, 'posted', remoteId, bufferStatus ? `buffer_status=${bufferStatus}` : null);
     return { ...base, action: 'posted', detail: picked.post.id, text: picked.text };
   } catch (e) {
+    if (e instanceof ResultUnknownError) {
+      // 送ったかどうか分からない。枠は「投稿中」のまま残す(再送しない。/status の stuck_posting_rows に出る)。停止して、人が Buffer の画面で確かめる。
+      const um = `result_unknown: ${e.message}`.slice(0, 500);
+      await logEvent(env.DB, 'error', 'result_unknown', `${platform} ${ref.slotKey}: ${um}`, nowIso);
+      await haltPlatform(env, platform, um, nowIso);
+      return { ...base, action: 'failed', detail: um };
+    }
     const msg = (e instanceof PlatformError ? e.message : scrub(String((e as Error)?.message ?? e), [])).slice(0, 500);
     await finishSlot(env.DB, ref, 'failed', null, msg);
     await haltPlatform(env, platform, msg, nowIso);

@@ -53,7 +53,7 @@ promo-bot/
   src/admin.ts             /status /bank /halt /resume /live /live/off /run
   scripts/                 lint-bank(検査・レビュー用一覧)/ approve(承認)/ threads-exchange(長期トークンへの交換)/ bench-lint
   tests/                   Vitest(84件)
-  docs/                    OWNER_SETUP.md / RESEARCH_PLATFORMS.md / BANK_REVIEW.md(承認待ちの全文面)
+  docs/                    OWNER_SETUP.md / RESEARCH_PLATFORMS.md / BUFFER_X.md(X を Buffer 経由にする・任意) / BANK_REVIEW.md(承認待ちの全文面)
 ```
 
 ## 4. 設定

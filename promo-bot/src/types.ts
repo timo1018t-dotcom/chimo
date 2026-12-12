@@ -30,6 +30,12 @@ export interface Env {
   X_CONSUMER_SECRET?: string;
   X_ACCESS_TOKEN?: string;
   X_ACCESS_SECRET?: string;
+  /** X の投稿経路。"buffer" のときだけ Buffer(docs/BUFFER_X.md)。それ以外(未設定を含む)は、これまでどおり X の直接API。Buffer は初期は無効。 */
+  X_BACKEND?: string;
+  /** Buffer の API キー(Secret)。X_BACKEND="buffer" のときだけ使う。 */
+  BUFFER_API_TOKEN?: string;
+  /** Buffer の X チャンネルのID(service が twitter のもの)。 */
+  BUFFER_CHANNEL_ID?: string;
 }
 
 export interface Deps {
@@ -57,6 +63,10 @@ export interface PlatformPolicy {
   minIntervalHours: number;
   /** この製品・プラットフォームだけ、同一文面の再投稿までの日数を変える(省略時は製品の cooldownDays)。 */
   cooldownDays?: number;
+  /** このプラットフォームでは、これを全部含む文面(リンク込みの最終文面)だけを使う。例: 無料版の note 記事のURL。省略時は制限なし。 */
+  textMustInclude?: string[];
+  /** この正規表現のどれかに当たる文面は使わない(大文字小文字を区別しない)。省略時は制限なし。 */
+  textMustNotMatch?: string[];
 }
 
 export interface ProductConfig {
