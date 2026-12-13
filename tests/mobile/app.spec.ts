@@ -172,7 +172,7 @@ test('設定: 自動購入は既定でオフ・注意書きつき。オンにし
   await expect(tid(page, 'auto')).toHaveText('OFF');
   await gotoTab('settings');
   await expect(tid(page, 'auto-notice')).toContainText('規約');
-  await expect(tid(page, 'auto-notice')).toContainText('支払いの確定');
+  await expect(tid(page, 'auto-notice')).toContainText('チェックアウト後の操作は行いません');
   await expect(tid(page, 'f-auto')).not.toBeChecked();
   await fillSettings({ url: LIVE_URL, name: 'テスト商品', qty: '1', time: '12:00' });
   await tid(page, 'f-auto').check();
@@ -232,7 +232,7 @@ test('ログ画面: 「診断情報をコピー」で、バージョン・ビル
     return m.querySelector('textarea')?.value ?? '';
   });
   if (text) {
-    for (const w of ['Stock Assist 診断情報', 'バージョン: v', '[設定]', '[実行状態]', '[いまのページの読み取り]', '[ログ']) expect(text).toContain(w);
+    for (const w of ['メロジョイ購入ツール 診断情報', 'バージョン: v', '[設定]', '[実行状態]', '[いまのページの読み取り]', '[ログ']) expect(text).toContain(w);
     expect(text).not.toMatch(/SAM-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}/);
   } else {
     await expect(msg).toContainText('コピーしました');
@@ -259,7 +259,7 @@ test('ログ画面: 「ログをすべてコピー」で、保存してあるロ
     return (r.querySelector('[data-testid=diag-msg] textarea') as HTMLTextAreaElement | null)?.value ?? '';
   });
   if (text) {
-    expect(text).toContain('Stock Assist ログ(すべて・古い順)');
+    expect(text).toContain('メロジョイ購入ツール ログ(すべて・古い順)');
     expect(text).toContain('件数: 150件');
     expect(text.indexOf('イベント1 ')).toBeGreaterThan(-1);
     expect(text.indexOf('イベント1 ')).toBeLessThan(text.indexOf('イベント150 '));

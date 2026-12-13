@@ -307,7 +307,7 @@ describe('ちいかわマーケット: Controller', () => {
 describe('配布物ごとの初期値', () => {
   it('テスト・Chrome 拡張・これまでのビルド(__STORE__ なし)は Mellojoy 版のまま(販売開始 12:00)', () => {
     expect(PROFILE.id).toBe('mellojoy');
-    expect(PROFILE.appTitle).toBe('Stock Assist Mobile');
+    expect(PROFILE.appTitle).toBe('メロジョイ購入ツール');
     expect(DEFAULT_SETTINGS.saleTime).toBe('12:00');
   });
 });

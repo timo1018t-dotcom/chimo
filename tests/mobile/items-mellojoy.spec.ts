@@ -60,7 +60,7 @@ async function open(seed: Record<string, unknown>) {
 test('Mellojoy 版・複数のアイテム: 設定(商品名+詳細+個数)を保存できる。Mellojoy 版の文言はそのまま(本物のお店には接続しない)', async () => {
   await open({});
   await tid(page, 'tab-settings').click();
-  await expect(page.locator('#stock-assist-host .title')).toHaveText('Stock Assist Mobile');
+  await expect(page.locator('#stock-assist-host .title')).toHaveText('メロジョイ購入ツール');
   await expect(tid(page, 'f-time')).toHaveValue('12:00');
   await tid(page, 'f-url').fill(`${ORIGIN}/`);
   await tid(page, 'f-keyword').fill('ハロウィン');

@@ -16,7 +16,7 @@ import { migrate } from '../runtime/migrate';
 import type { Kv } from '../storage/kv';
 import type { LicenseClient, LicenseStatus } from '../../license/client/client';
 import { CSS } from './styles';
-import { FREE_ITEMS, FREE_QUANTITY, FREE_TOP_URL, PAID_PURCHASE_URL, type Tier } from '../../core/tier';
+import { FREE_QUANTITY, FREE_TOP_URL, PAID_PURCHASE_URL, type Tier } from '../../core/tier';
 
 type Screen = 'main' | 'settings' | 'logs' | 'about';
 /** 設定画面の、2つ目以降のアイテムの入力欄の内容 */
@@ -28,6 +28,7 @@ interface ItemRow {
 }
 
 export const CHANGELOG = [
+  { v: '1.5.8', note: '画面の名前を「メロジョイ購入ツール」に。自動購入の説明と、無料版の商品欄の説明を短くした。ライセンスが使えなくなったとき、古いライセンスの欄が「有効」のまま残る問題を修正。' },
   { v: '1.5.7', note: '無料版の商品の選び方を変更(決まった商品の一覧の中から、トップページに出て買えるものを1個。一覧は設定の商品名に表示)。' },
   { v: '1.5.6', note: '無料版を追加(ライセンス未認証のときは無料版。トップページに新しく出た商品を1個。商品名・種類・個数・複数の商品・URLの指定は有料版)。キーを入れると、その場で有料版。' },
   { v: '1.5.5', note: '自動更新の確認用(動作は 1.5.4 と同じ)。' },
@@ -260,7 +261,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     if (!prefs.expanded) {
       layer.insertAdjacentHTML(
         'beforeend',
-        `<div class="wrap"><button class="pill" data-testid="expand" aria-label="Stock Assist を開く"><span>Stock Assist</span><span class="badge ${v.tone}" style="padding:2px 8px;font-size:12px" data-testid="pill-status">${esc(v.label)}</span>${activeProgress() ? `<span class="pill-progress" data-testid="pill-progress">${esc(activeProgress()!.short)}</span>` : ''}</button></div>`,
+        `<div class="wrap"><button class="pill" data-testid="expand" aria-label="${esc(PROFILE.appTitle)} を開く"><span>${esc(PROFILE.appTitle)}</span><span class="badge ${v.tone}" style="padding:2px 8px;font-size:12px" data-testid="pill-status">${esc(v.label)}</span>${activeProgress() ? `<span class="pill-progress" data-testid="pill-progress">${esc(activeProgress()!.short)}</span>` : ''}</button></div>`,
       );
       on('expand', 'click', async () => {
         prefs = { ...prefs, expanded: true };
@@ -395,7 +396,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     if (!isFree()) return `<div style="margin-top:6px"><span class="badge green" data-testid="tier-badge">有料版</span></div>`;
     return `<div class="box" data-testid="tier">
       <span class="badge orange" data-testid="tier-badge">無料版</span>
-      <p class="note" style="margin:6px 0">無料版は、決まった商品(設定の「商品名」に表示)の中から、お店のトップページに出て買えるものを1個だけ探します。商品を選ぶこと、種類・個数・複数のアイテム・URLの指定は、有料版で使えます(入れ直しは不要。ライセンスキーを入れるだけ)。</p>
+      <p class="note" style="margin:6px 0">無料版は商品の指定ができません(ランダムに1つ購入します)。商品・種類・個数・複数のアイテム・URLの指定は、有料版で使えます(入れ直しは不要。ライセンスキーを入れるだけ)。</p>
       <div class="row"><a class="b pink small" data-testid="buy-paid" href="${esc(PAID_PURCHASE_URL)}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none">有料版を購入する(note)</a><button class="b sub small" data-testid="to-license">ライセンスキーを入力</button></div>
     </div>`;
   }
@@ -408,7 +409,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   }
 
   function licenseCardHtml(): string {
-    if (!license || !lic) return '';
+    // 認証が有効なときだけ出す(無効・解除済みのキーの情報が端末に残っていても「有効」と見せない。v1.5.8)
+    if (!license || !lic || lic.state !== 'licensed') return '';
     const last = lic.lastVerifiedAt ? `${toJst(lic.lastVerifiedAt).date} ${toJst(lic.lastVerifiedAt).time.slice(0, 5)}` : '-';
     const masked = lic.keyHint ? `SAM-****-****-****-${esc(lic.keyHint)}` : '-';
     return `<div class="box" data-testid="lic-card">
@@ -563,7 +565,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <label class="f">${esc(PROFILE.urlLabel)}${tag}<input type="url" inputmode="url" autocomplete="off" data-testid="f-url" value="${esc(free ? FREE_TOP_URL : dv('f-url', p?.url ?? ''))}" placeholder="${esc(PROFILE.urlPlaceholder)}"${lock}>${e('url')}</label>
       <button class="b sub small" data-testid="from-page" style="width:100%;margin-top:6px"${lock}>いま開いているページから登録</button>
       <p class="note" style="margin:0 0 4px" data-testid="url-note">${esc(PROFILE.urlNote)}</p>
-      <label class="f">商品名(複数のときは、1行に1つ。上が優先。どれか1つを含む商品を開く)${tag}<textarea rows="2" data-testid="f-keyword" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${PROFILE.keywordPlaceholder}"${lock}>${free ? esc(FREE_ITEMS.join('\n')) : esc(dv('f-keyword', p?.titleKeyword ?? ''))}</textarea>${e('titleKeyword')}</label>
+      <label class="f">商品名(複数のときは、1行に1つ。上が優先。どれか1つを含む商品を開く)${tag}<textarea rows="2" data-testid="f-keyword" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${PROFILE.keywordPlaceholder}"${lock}>${free ? esc('無料版は商品の指定ができません(ランダムに1つ購入します)') : esc(dv('f-keyword', p?.titleKeyword ?? ''))}</textarea>${e('titleKeyword')}</label>
       <label class="f">種類(任意。1行に1つ。上が優先。売り切れの種類は飛ばす。空なら、最初から選ばれているもの)${tag}<textarea rows="3" data-testid="f-options" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '' : PROFILE.optionPlaceholder}"${lock}>${free ? '' : esc(dv('f-options', (p?.optionKeywords ?? []).join('\n')))}</textarea>${e('optionKeywords')}</label>
       <label class="f">希望数量${tag}<input type="number" inputmode="numeric" min="1" max="99" data-testid="f-qty" value="${esc(free ? String(FREE_QUANTITY) : dv('f-qty', String(p?.quantity ?? 1)))}"${lock}>${e('quantity')}</label>
       <label class="f">価格の上限(円・1点あたり。空欄で上限なし)<input type="number" inputmode="numeric" min="1" data-testid="f-max" value="${esc(dv('f-max', String(p?.maxPrice ?? '')))}">${e('maxPrice')}</label>
@@ -593,8 +595,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <h3>自動購入(本番のお店・自己責任)</h3>
       <div class="autowarn" role="note" data-testid="auto-notice">
         ${esc(PROFILE.autoNoticeHow)}<br>
-        お店の利用規約が自動の操作を認めていない場合、規約に反する使い方になることがあります。その確認と責任は、ご自身にあります。お店から、利用の制限などを受けることがあります。<br>
-        支払いの確定と、お名前・住所・カード情報の入力は、必ずご自身で行います。CAPTCHA・順番待ち・購入数量の制限は、避けません(出たら止まります)。
+        お店の利用規約に反する使い方になることがあります。<br>
+        本ツールはチェックアウト後の操作は行いません。
       </div>
       <label class="sw"><input type="checkbox" data-testid="f-auto" ${dc('f-auto', !!s.settings.autoPurchase) ? 'checked' : ''}>上の注意を読んで、自動購入をオンにする</label>
       <div class="row"><button class="b" data-testid="save">設定を保存</button></div>
@@ -813,7 +815,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     }
     const tz = toJst(now());
     const lines = [
-      'Stock Assist 診断情報',
+      `${PROFILE.appTitle} 診断情報`,
       `バージョン: v${d.version}${d.build ? ` (build ${d.build})` : ''} / 保存方式: ${kv.kind}`,
       `日時(日本時間): ${tz.date} ${tz.time}`,
       `端末: ${win.navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 120)}`,
@@ -846,7 +848,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   async function allLogsText(): Promise<string> {
     const all = await rt.store.getLogs();
     const head = [
-      'Stock Assist ログ(すべて・古い順)',
+      `${PROFILE.appTitle} ログ(すべて・古い順)`,
       `バージョン: v${d.version}${d.build ? ` (build ${d.build})` : ''}`,
       `件数: ${all.length}件${all.length > 0 ? ` / ${all[0]!.date.slice(5)} ${all[0]!.time.slice(0, 8)} 〜 ${all[all.length - 1]!.date.slice(5)} ${all[all.length - 1]!.time.slice(0, 8)}` : ''}`,
       '(時刻は日本時間。形式: 月-日 時:分:秒.ミリ秒 | イベント | 商品 / 状態 | エラー | 所要ms)',
@@ -916,7 +918,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
 
   // ---------------------------------------------------------------- チュートリアル
   const TUTORIAL = [
-    { h: 'Stock Assist へようこそ', p: '限定商品の販売開始を見逃さないための、非公式の購入支援ツールです。お店とは関係がありません。' },
+    { h: `${PROFILE.appTitle} へようこそ`, p: '限定商品の販売開始を見逃さないための、非公式の購入支援ツールです。お店とは関係がありません。' },
     { h: '使いかたは3ステップ', p: '① 「設定」で商品と販売開始時刻を保存 ② 「開始」を押してSafariを開いたまま待つ ③ 時刻になったら画面と音でお知らせ。購入と決済はご自身で行います。' },
     { h: 'まずは「デモを体験」', p: '実際の購入はせず、模擬ストアで流れを試せます。販売の自動操作は、お店の許諾が確認できた範囲だけ有効です。' },
   ];

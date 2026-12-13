@@ -237,6 +237,8 @@ test('管理者が無効化 → 次の認証更新で利用停止になり、実
   await lic.rig.service.setStatus(k.id, 'revoke', 'admin');
   await p.page.evaluate(() => (window as any).__stockAssist.checkLicense());
   await free(p); // 無料版に戻る
+  await tid(p.page, 'tab-settings').click();
+  await expect(tid(p.page, 'lic-card')).toHaveCount(0); // 使えなくなったキーの情報を「有効」と見せない(v1.5.8)
   await tid(p.page, 'to-license').click();
   await expect(tid(p.page, 'lic-note')).toContainText('ご利用いただけません');
   const run = JSON.parse(p.store.data.get('stock-assist:run')!);
