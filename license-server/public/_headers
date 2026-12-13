@@ -1,2 +1,7 @@
 /dl/*.js
   Content-Type: text/javascript; charset=utf-8
+
+/dl/*.zip
+  Content-Type: application/zip
+  Content-Disposition: attachment; filename="StockAssist-Mobile-latest.zip"
+  Cache-Control: no-cache

@@ -21,6 +21,12 @@
 - 追加: `license-automation/`(Google フォーム + Apps Script)。申請 → 販売者へ承認リンク → note の販売履歴で確かめて承認 → キーを発行して購入者へメール。設置は `license-automation/SETUP.md`、記事と文書の変更案は `DOC_CHANGES.md`。
 - テスト: tests/license/server.test.ts(入口 5件)、tests/license/apps-script.test.ts(Apps Script を模擬環境で動かす 8件。作った署名を本物のサーバー処理が受け付けることも確認)。
 
+## 配布の変更: いつも最新の ZIP(2026-12-13・スクリプトの版は変えない)
+所有者の要望「ここでアップデートしたら note にも反映されるように」。note には外から添付を差し替える仕組みが無いため、ファイルは認証サーバーから配り、note の有料記事にはリンクだけを置く形にした。
+- 追加: `scripts/publish-update.mjs` が、同じ版の ZIP(`release/StockAssist-Mobile-v<版>.zip`)を `license-server/public/dl/stock-assist-mobile-latest.zip` として置く。デプロイのたびに中身が最新になる(ZIP は git に入れない)。
+- 追加: `_headers` で ZIP をダウンロードとして返す(ファイル名 StockAssist-Mobile-latest.zip)。
+- 公開: https://assist-license.assist-tools-jp.workers.dev/dl/stock-assist-mobile-latest.zip(v1.5.8・本番で取得して元のファイルと同じことを確認)。note の有料記事の書き換えは、note のセッションに依頼(所有者の確認のあと公開)。
+
 ## v1.5.8(2026-12-13、ビルド ID は画面の「使い方」タブ)— 配布: 自動更新の置き場所(/dl/)
 - 変更(所有者の指示): 画面の名前を「Stock Assist Mobile」から「メロジョイ購入ツール」に(パネルの見出し・折りたたみ時の表示・チュートリアル・診断情報とログのコピーの見出し)。Userscripts に出る名前(@name)・ファイル名・保存の名前は変えていない(変えると、自動更新で認証が引き継がれないおそれがあるため)。
 - 変更(所有者の指示): 設定の自動購入の説明を「オンにすると、販売開始の時刻ピッタリに画面を切り替えずチェックアウトまで進みます。/ お店の利用規約に反する使い方になることがあります。/ 本ツールはチェックアウト後の操作は行いません。」に短縮。無料版の商品欄と無料版の説明を「無料版は商品の指定ができません(ランダムに1つ購入します)」に(実際の選び方は、決まった一覧の上から順。表記は所有者の指定)。

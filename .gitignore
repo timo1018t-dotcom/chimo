@@ -9,3 +9,5 @@ license-secrets/
 .dev.vars
 .wrangler/
 dist-mobile/
+# いつも最新の ZIP は、デプロイのたびに publish-update.mjs が置く(大きいので保存しない)
+license-server/public/dl/*.zip
