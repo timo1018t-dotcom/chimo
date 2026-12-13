@@ -29,6 +29,7 @@ interface ItemRow {
 }
 
 export const CHANGELOG = [
+  { v: '1.5.10', note: '有料版: 商品名をプルダウンで選ぶと、URL の欄にその商品のカートリンクが自動で入る(入力の手間を省く)。選んでいる途中に画面が作り直されて選べないことがあったのを修正。' },
   { v: '1.5.9', note: '有料版: 設定で「一覧から商品を選ぶ」を追加(63商品)。選ぶとカートリンクを表示し、販売開始と同時にそのリンクを1回だけ開く(チェックアウトに着かなければ、商品名で一覧から探す)。' },
   { v: '1.5.8', note: '画面の名前を「メロジョイ購入ツール」に。自動購入の説明と、無料版の商品欄の説明を短くした。ライセンスが使えなくなったとき、古いライセンスの欄が「有効」のまま残る問題を修正。' },
   { v: '1.5.7', note: '無料版の商品の選び方を変更(決まった商品の一覧の中から、トップページに出て買えるものを1個。一覧は設定の商品名に表示)。' },
@@ -246,7 +247,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   function render() {
     if (!state) return;
     // 入力中は作り直さない(入力位置が飛ぶため)
-    if ((screen === 'settings' || isLocked()) && (root.activeElement instanceof HTMLInputElement || root.activeElement instanceof HTMLTextAreaElement)) return;
+    if ((screen === 'settings' || isLocked()) && (root.activeElement instanceof HTMLInputElement || root.activeElement instanceof HTMLTextAreaElement || root.activeElement instanceof HTMLSelectElement)) return;
     // 設定画面で、打ちかけの内容があるときは、作り直す前に覚えておく(作り直しで、入力が消えないように)
     if (screen === 'settings' && settingsDirty) captureSettingsDraft();
     const s = state;
@@ -552,43 +553,57 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   // ---------------------------------------------------------------- 設定画面
   const dv = (id: string, fallback: string): string => (typeof settingsDraft?.[id] === 'string' ? (settingsDraft[id] as string) : fallback);
   const dc = (id: string, fallback: boolean): boolean => (typeof settingsDraft?.[id] === 'boolean' ? (settingsDraft[id] as boolean) : fallback);
-  /** 商品カタログのプルダウン(有料版・Mellojoy 版)と、選んだ種類のカートリンク(v1.5.9) */
-  function catalogLinkHtml(id: number, qty: number): string {
+  /** 商品カタログ(有料版・Mellojoy 版): 商品名はプルダウンで選び、URL の欄には、その商品のカートリンクが入る(v1.5.10) */
+  const CATALOG_TOP = 'https://www.mellojoyjapan.com/';
+  const CART_LINK_RE = /^https:\/\/www\.mellojoyjapan\.com\/cart\/\d+:\d+\/?$/;
+  const useCatalog = () => !isFree() && PROFILE.id === 'mellojoy';
+  function catalogNoteText(id: number): string {
     const item = catalogById(id);
     if (!item) return '';
-    const url = cartLink('https://www.mellojoyjapan.com', id, qty);
-    return `<div class="note" style="margin:4px 0;word-break:break-all">カートリンク: <a href="${esc(url)}" target="_blank" rel="noopener" data-testid="catalog-url">${esc(url)}</a><br>${esc(item.name)}(${esc(item.code)})${item.price !== null ? ` ¥${item.price.toLocaleString('ja-JP')}` : ''}。販売開始と同時に、このリンクを1回だけ開きます。チェックアウトに着かなければ、下の商品名で一覧から探します。</div>`;
+    return `${item.name}(${item.code})${item.price !== null ? ` ¥${item.price.toLocaleString('ja-JP')}` : ''}。販売開始と同時に、このカートリンクを1回だけ開きます。チェックアウトに着かなければ、お店の一覧から商品名で探します。`;
   }
   function catalogHtml(p: Product | null): string {
-    const sel = dv('f-catalog', p?.variantId ? String(p.variantId) : '');
+    const sel = dv('f-catalog', p?.variantId && catalogById(p.variantId) ? String(p.variantId) : '');
     const groups = [...new Set(CATALOG.map((c) => c.group))];
     const opts = groups
       .map((g) => `<optgroup label="${esc(g)}">${CATALOG.filter((c) => c.group === g).map((c) => `<option value="${c.variantId}"${String(c.variantId) === sel ? ' selected' : ''}>${esc(c.name)}(${esc(c.code)})${c.price !== null ? ` ¥${c.price.toLocaleString('ja-JP')}` : ''}</option>`).join('')}</optgroup>`)
       .join('');
-    return `<label class="f">一覧から商品を選ぶ(任意・カートリンクを使う)<select data-testid="f-catalog" style="width:100%"><option value="">選ばない(下の商品名で一覧から探す)</option>${opts}</select></label>
-      <div data-testid="catalog-link">${catalogLinkHtml(Number(sel), Number(dv('f-qty', String(p?.quantity ?? 1))) || 1)}</div>
+    return `<label class="f">商品名<select data-testid="f-catalog" style="width:100%;font:inherit;padding:8px"><option value="">その他(商品名とURLを自分で入力する)</option>${opts}</select></label>
       <p class="note" style="margin:0 0 4px">商品の一覧は ${CATALOG_VERSION} 時点です。</p>`;
+  }
+  /** URL の欄に出す値: カタログで選んでいれば、その商品のカートリンク(保存してあるのは、お店のトップ) */
+  function urlFieldValue(p: Product | null): string {
+    const id = p?.variantId;
+    if (useCatalog() && id && catalogById(id) && (p?.url ?? '') === CATALOG_TOP) return cartLink(CATALOG_TOP, id, p?.quantity ?? 1);
+    return p?.url ?? '';
   }
   function wireCatalog() {
     const sel = q<HTMLSelectElement>('f-catalog');
     if (!sel) return;
-    const refreshLink = () => {
-      const box = layer.querySelector('[data-testid="catalog-link"]');
-      if (box) box.innerHTML = catalogLinkHtml(Number(sel.value), Number(q<HTMLInputElement>('f-qty')?.value || '1') || 1);
-    };
-    sel.addEventListener('change', () => {
+    const sync = (fromSelect: boolean) => {
       const item = catalogById(Number(sel.value));
+      const u = q<HTMLInputElement>('f-url');
+      const kw = q<HTMLTextAreaElement>('f-keyword');
+      const wrap = layer.querySelector<HTMLElement>('[data-testid="kw-wrap"]');
+      const note = layer.querySelector<HTMLElement>('[data-testid="catalog-note"]');
+      const qty = Number(q<HTMLInputElement>('f-qty')?.value || '1') || 1;
       if (item) {
-        // 一覧から探すとき(カートリンクで買えなかったとき)の商品名と、URL(お店のトップ)も入れる
-        const kw = q<HTMLTextAreaElement>('f-keyword');
-        if (kw) kw.value = catalogKeyword(item);
-        const u = q<HTMLInputElement>('f-url');
-        if (u && !u.value.trim()) u.value = 'https://www.mellojoyjapan.com/';
+        if (u && (fromSelect || u.value.trim() === '' || CART_LINK_RE.test(u.value.trim()))) u.value = cartLink(CATALOG_TOP, item.variantId, qty);
+        if (kw && fromSelect) kw.value = catalogKeyword(item);
+      } else if (fromSelect) {
+        // 「その他」に戻したら、カートリンクと、カタログから入れた商品名を消す(自分で入力する)
+        if (u && CART_LINK_RE.test(u.value.trim())) u.value = '';
+        if (kw && CATALOG.some((c) => catalogKeyword(c) === kw.value.trim())) kw.value = '';
       }
+      if (wrap) wrap.style.display = item ? 'none' : '';
+      if (note) note.textContent = item ? catalogNoteText(item.variantId) : '';
+    };
+    sync(false);
+    sel.addEventListener('change', () => {
       settingsDirty = true;
-      refreshLink();
+      sync(true);
     });
-    q<HTMLInputElement>('f-qty')?.addEventListener('input', refreshLink);
+    q<HTMLInputElement>('f-qty')?.addEventListener('input', () => sync(false));
   }
 
   function settingsHtml(s: AppState): string {
@@ -603,11 +618,12 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       ${settingsFlash ? `<div class="notice" role="status" data-testid="flash">${esc(settingsFlash)}</div>` : ''}
       ${warnings.map((w) => `<div class="warn" role="alert">${esc(w)}</div>`).join('')}
       <h3>商品</h3>
-      ${free || PROFILE.id !== 'mellojoy' ? '' : catalogHtml(p)}
-      <label class="f">${esc(PROFILE.urlLabel)}${tag}<input type="url" inputmode="url" autocomplete="off" data-testid="f-url" value="${esc(free ? FREE_TOP_URL : dv('f-url', p?.url ?? ''))}" placeholder="${esc(PROFILE.urlPlaceholder)}"${lock}>${e('url')}</label>
+      ${useCatalog() ? catalogHtml(p) : ''}
+      <label class="f">${esc(PROFILE.urlLabel)}${tag}<input type="url" inputmode="url" autocomplete="off" data-testid="f-url" value="${esc(free ? FREE_TOP_URL : dv('f-url', urlFieldValue(p)))}" placeholder="${esc(PROFILE.urlPlaceholder)}"${lock}>${e('url')}</label>
+      ${useCatalog() ? '<p class="note" style="margin:4px 0;word-break:break-all" data-testid="catalog-note"></p>' : ''}
       <button class="b sub small" data-testid="from-page" style="width:100%;margin-top:6px"${lock}>いま開いているページから登録</button>
       <p class="note" style="margin:0 0 4px" data-testid="url-note">${esc(PROFILE.urlNote)}</p>
-      <label class="f">商品名(複数のときは、1行に1つ。上が優先。どれか1つを含む商品を開く)${tag}<textarea rows="2" data-testid="f-keyword" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${PROFILE.keywordPlaceholder}"${lock}>${free ? esc('無料版は商品の指定ができません(ランダムに1つ購入します)') : esc(dv('f-keyword', p?.titleKeyword ?? ''))}</textarea>${e('titleKeyword')}</label>
+      <label class="f" data-testid="kw-wrap">${useCatalog() ? '商品名(自分で入力するとき。' : '商品名('}複数のときは、1行に1つ。上が優先。どれか1つを含む商品を開く)${tag}<textarea rows="2" data-testid="f-keyword" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${PROFILE.keywordPlaceholder}"${lock}>${free ? esc('無料版は商品の指定ができません(ランダムに1つ購入します)') : esc(dv('f-keyword', p?.titleKeyword ?? ''))}</textarea>${e('titleKeyword')}</label>
       <label class="f">種類(任意。1行に1つ。上が優先。売り切れの種類は飛ばす。空なら、最初から選ばれているもの)${tag}<textarea rows="3" data-testid="f-options" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '' : PROFILE.optionPlaceholder}"${lock}>${free ? '' : esc(dv('f-options', (p?.optionKeywords ?? []).join('\n')))}</textarea>${e('optionKeywords')}</label>
       <label class="f">希望数量${tag}<input type="number" inputmode="numeric" min="1" max="99" data-testid="f-qty" value="${esc(free ? String(FREE_QUANTITY) : dv('f-qty', String(p?.quantity ?? 1)))}"${lock}>${e('quantity')}</label>
       <label class="f">価格の上限(円・1点あたり。空欄で上限なし)<input type="number" inputmode="numeric" min="1" data-testid="f-max" value="${esc(dv('f-max', String(p?.maxPrice ?? '')))}">${e('maxPrice')}</label>
@@ -740,20 +756,23 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
             ? null
             : { id: 'p1', name: '無料版の対象商品', url: FREE_TOP_URL, quantity: FREE_QUANTITY, maxPrice: Number(maxRaw), enabled: true }
         : null;
+      // カタログで選んだ商品: URL の欄はカートリンク。保存するのは、お店のトップ(販売開始まで見張るページ)と、種類ID
+      const cat = useCatalog() ? catalogById(Number(val('f-catalog'))) : undefined;
+      const urlSaved = cat && (url === '' || CART_LINK_RE.test(url)) ? CATALOG_TOP : url;
       const product: Product | null = free
         ? freeSaved
-        : url === ''
+        : urlSaved === ''
           ? null
           : {
               id: s.product?.id ?? 'p1',
-              name: deriveProductName(url, q<HTMLTextAreaElement>('f-keyword')?.value ?? ''),
-              url,
+              name: cat ? cat.name : deriveProductName(urlSaved, q<HTMLTextAreaElement>('f-keyword')?.value ?? ''),
+              url: urlSaved,
               quantity: Number(val('f-qty') || '1'),
               maxPrice: maxRaw === '' ? null : Number(maxRaw),
               enabled: true,
               ...(parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').length > 0 ? { titleKeyword: parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').join('\n') } : {}),
               ...(parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '').length > 0 ? { optionKeywords: parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '') } : {}),
-              ...(catalogById(Number(val('f-catalog'))) ? { variantId: Number(val('f-catalog')) } : {}),
+              ...(cat ? { variantId: cat.variantId } : {}),
             };
       if (!free) readRows();
       const extra = (free ? [] : (itemsDraft ?? rowsOf(s)))

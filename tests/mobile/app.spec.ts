@@ -166,23 +166,38 @@ test('設定: 入力チェック(赤字)→ 正しく保存 → 再読み込み�
   await expect(tid(page, 'sound')).toHaveText('OFF');
 });
 
-test('設定: 一覧から商品を選ぶと、商品名とお店のURLが入り、カートリンクが出る。保存すると種類IDも保存される(v1.5.9)', async () => {
+test('設定: 商品名をプルダウンで選ぶと、URL の欄にその商品のカートリンクが入り、自分で入力する欄は隠れる。保存すると種類IDも保存(v1.5.10)', async () => {
   await open();
   await gotoTab('settings');
-  await tid(page, 'f-url').fill('');
   await tid(page, 'f-qty').fill('2');
   await tid(page, 'f-catalog').selectOption('50772836188400');
+  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/cart/50772836188400:2');
   await expect(tid(page, 'f-keyword')).toHaveValue('モメンドウフ');
-  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/');
-  await expect(tid(page, 'catalog-url')).toHaveText('https://www.mellojoyjapan.com/cart/50772836188400:2');
+  await expect(tid(page, 'kw-wrap')).toBeHidden();
+  await expect(tid(page, 'catalog-note')).toContainText('販売開始と同時に、このカートリンクを1回だけ開きます');
+  // 数量を変えると、カートリンクの数も変わる
+  await tid(page, 'f-qty').fill('1');
+  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/cart/50772836188400:1');
+  // 選んだまま数秒待っても(画面の作り直しがあっても)、選んだ内容が消えない
+  await page.waitForTimeout(2500);
+  await expect(tid(page, 'f-catalog')).toHaveValue('50772836188400');
   await tid(page, 'save').click();
   await expect(tid(page, 'flash')).toContainText('保存しました');
-  expect(saved('product')).toMatchObject({ url: 'https://www.mellojoyjapan.com/', titleKeyword: 'モメンドウフ', quantity: 2, variantId: 50772836188400 });
+  expect(saved('product')).toMatchObject({ url: 'https://www.mellojoyjapan.com/', titleKeyword: 'モメンドウフ', quantity: 1, variantId: 50772836188400 });
   await page.reload();
   await gotoTab('settings');
   await expect(tid(page, 'f-catalog')).toHaveValue('50772836188400');
-  // 「選ばない」に戻すと、種類IDは保存されない
+  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/cart/50772836188400:1');
+  await gotoTab('main');
+  await expect(tid(page, 'product-name')).toContainText('モメンドウフ');
+  // 「その他」に戻すと、カートリンクと商品名が消え、自分で入力する欄が出る
+  await gotoTab('settings');
   await tid(page, 'f-catalog').selectOption('');
+  await expect(tid(page, 'f-url')).toHaveValue('');
+  await expect(tid(page, 'f-keyword')).toHaveValue('');
+  await expect(tid(page, 'kw-wrap')).toBeVisible();
+  await tid(page, 'f-url').fill('https://www.mellojoyjapan.com/');
+  await tid(page, 'f-keyword').fill('ほかの商品');
   await tid(page, 'save').click();
   await expect(tid(page, 'flash')).toContainText('保存しました');
   expect(saved('product').variantId).toBeUndefined();
