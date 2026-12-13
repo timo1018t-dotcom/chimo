@@ -168,6 +168,7 @@ export function parseImport(json: string): { settings: Settings; product: Produc
         ...(Array.isArray(p.optionKeywords) && p.optionKeywords.length > 0
           ? { optionKeywords: p.optionKeywords.map((k) => String(k).trim().slice(0, 60)).filter(Boolean).slice(0, 10) }
           : {}),
+        ...(Number.isSafeInteger(Number(p.variantId)) && Number(p.variantId) > 0 ? { variantId: Number(p.variantId) } : {}),
       };
     }
     return { settings, product };

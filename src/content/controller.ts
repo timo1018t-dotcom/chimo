@@ -1,4 +1,5 @@
 import type { SiteAdapter } from '../adapters/types';
+import { catalogById, catalogKeyword } from '../core/catalog';
 import { decide, DEFAULT_FLOW_TIMEOUT_MS, DEFAULT_QUEUE_TIMEOUT_MS } from '../core/flow';
 import { ERROR_GUIDE } from '../core/errors';
 import type { NewLog } from '../core/log';
@@ -418,6 +419,65 @@ export class Controller {
   }
 
   /**
+   * カタログで選んだ商品(product.variantId)のとき、販売開始と同時に、その種類のカートリンクを1回だけ開く。
+   * 一覧に商品が出るのを待たない(12-12 は一覧に出るまで約8秒)。チェックアウトに着かなかったら(売り切れ・まだ在庫が無いなど)、
+   * 記録を戻して、いつもの方法(一覧から商品名で探す・高速モード)に切り替える。開くのは1回だけ(お店への通信を増やさない)。
+   * 戻り値 true は「このページでは、ほかの処理をしない」。
+   */
+  private async knownVariantStep(ctx: CtxResponse, snap: PageSnapshot, caps: Capabilities, product: NonNullable<CtxResponse['product']>): Promise<boolean> {
+    const id = product.variantId;
+    const { adapter } = this.d;
+    const flow = ctx.flow;
+    const last = ctx.run.lastSaleAt;
+    if (!id || !adapter.directCheckoutUrl || !caps.autoMonitor || !caps.autoCart || !flow || last === null || last === undefined || adapter.id === 'mock-store') return false;
+    const key = `stock-assist:known:${flow.runId}:${last}`;
+    const state = this.ssGet(key);
+    const t = this.now();
+    const windowMs = adapter.fastPath?.windowMs ?? 20_000;
+    const item = catalogById(id);
+    const label = item ? `${item.name}(${item.code})` : `種類ID ${id}`;
+    const log = (event: string, st = 'diag') => void this.d.bridge.flow({}, undefined, { product: product.name, event: event.slice(0, 400), state: st });
+    if (state === null || state === '') {
+      if (t < last || t - last > windowMs || flow.cartAttempted || flow.step !== 'watching') return false;
+      if (!(this.d.storage ?? safeSession()) || !this.ssSet(key, 'tried')) return false; // 1回だけ、を記録できないときは使わない(安全側)
+      const url = adapter.directCheckoutUrl(new URL(this.d.href()), id, product.quantity);
+      if (!url) return false;
+      // 送る前に最新の状態を確かめて、記録する(二重処理の防止)
+      if (!(await this.refreshCtx(true))) return false;
+      const c = this.ctx as CtxResponse;
+      if (!c.product?.enabled || !c.flow || c.flow.step !== 'watching' || c.flow.cartAttempted) return false;
+      await this.d.bridge.flow({ cartAttempted: true, step: 'carted', detectedAt: t, timestamps: { T1: t, T2: t } }, 'in_stock', {
+        product: product.name,
+        event: `カタログの商品: 販売開始と同時にカートリンクを開く(${label}・${product.quantity}個) 販売開始から${t - last}ms`,
+        state: 'in_stock',
+        durationMs: t - last,
+      });
+      this.progress('チェックアウトへ', `カタログで選んだ商品のカートリンクを開きます(${label.slice(0, 30)})`);
+      this.stop();
+      this.go(url, 'カタログの商品のカートリンクを開く');
+      return true;
+    }
+    if (state !== 'tried') return false;
+    if (snap.kind === 'payment' || snap.kind === 'checkout') {
+      this.ssSet(key, 'arrived');
+      // 着いたチェックアウトに、選んだ商品の名前が出ているか(別の種類に寄っていないか)を確かめて残す
+      const want = normText(item ? catalogKeyword(item) : (product.titleKeyword ?? '').split('\n')[0] ?? '');
+      const text = normText(this.d.doc.body?.textContent ?? '');
+      const ok = want === '' || text.includes(want);
+      log(`カタログの商品: チェックアウトに到達・商品名の確認=${want === '' ? '確認できる名前が無い' : ok ? '一致' : '見当たらない'}(${label})`);
+      if (!ok) void this.d.bridge.notify(`known:${flow.runId}`, '商品名を確認してください', `選んだ商品(${label.slice(0, 30)})と違う種類が入っている可能性があります。決済の前に、商品名と種類を確認してください。`, 'stock', true);
+      return false; // あとは、いつもの「支払い画面へ引き渡し」
+    }
+    // チェックアウトに着かなかった(売り切れ・まだ在庫が無い・カートの画面など): 記録を戻して、いつもの方法に切り替える
+    this.ssSet(key, 'fallback');
+    log(`カタログの商品: カートリンクでは買えませんでした(着いたページ=${snap.kind})。いつもの方法(一覧から商品名で探す)に切り替えます`);
+    await this.d.bridge.flow({ releaseAttempt: true, step: 'watching' }, 'waiting', { product: product.name, event: 'カタログの商品: 記録を戻して、一覧から探す', state: 'diag' });
+    this.stop();
+    this.go(product.url, 'カートリンクで買えなかったので、一覧へ戻る');
+    return true;
+  }
+
+  /**
    * 販売開始の前に、カートの中身を読む(記録と、お知らせ)。
    * カートに商品が残っていると、カートに入れたあとの確認で「想定外」になって止まるため、前もって知らせる。
    */
@@ -793,6 +853,8 @@ export class Controller {
 
     // --- 高速モード: 販売開始の直前に、確認を細かくし、直後に、裏で商品を探してカートに入れる ---
     this.armSale(ctx, caps);
+    // --- カタログで選んだ商品(種類IDが分かっている): 販売開始と同時に、カートリンクを1回だけ開く(v1.5.9) ---
+    if (await this.knownVariantStep(ctx, snap, caps, product)) return;
     if (this.maybeStartFast(ctx, snap, caps, product)) {
       await this.setStatus('waiting');
       return;

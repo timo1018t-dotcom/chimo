@@ -16,6 +16,7 @@ import { migrate } from '../runtime/migrate';
 import type { Kv } from '../storage/kv';
 import type { LicenseClient, LicenseStatus } from '../../license/client/client';
 import { CSS } from './styles';
+import { CATALOG, CATALOG_VERSION, cartLink, catalogById, catalogKeyword } from '../../core/catalog';
 import { FREE_QUANTITY, FREE_TOP_URL, PAID_PURCHASE_URL, type Tier } from '../../core/tier';
 
 type Screen = 'main' | 'settings' | 'logs' | 'about';
@@ -28,6 +29,7 @@ interface ItemRow {
 }
 
 export const CHANGELOG = [
+  { v: '1.5.9', note: '有料版: 設定で「一覧から商品を選ぶ」を追加(63商品)。選ぶとカートリンクを表示し、販売開始と同時にそのリンクを1回だけ開く(チェックアウトに着かなければ、商品名で一覧から探す)。' },
   { v: '1.5.8', note: '画面の名前を「メロジョイ購入ツール」に。自動購入の説明と、無料版の商品欄の説明を短くした。ライセンスが使えなくなったとき、古いライセンスの欄が「有効」のまま残る問題を修正。' },
   { v: '1.5.7', note: '無料版の商品の選び方を変更(決まった商品の一覧の中から、トップページに出て買えるものを1個。一覧は設定の商品名に表示)。' },
   { v: '1.5.6', note: '無料版を追加(ライセンス未認証のときは無料版。トップページに新しく出た商品を1個。商品名・種類・個数・複数の商品・URLの指定は有料版)。キーを入れると、その場で有料版。' },
@@ -224,7 +226,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     if (!layer.querySelector('[data-testid="f-url"]')) return;
     settingsDraft = {
       'f-url': g('f-url'), 'f-qty': g('f-qty'), 'f-max': g('f-max'), 'f-time': g('f-time'), 'f-lead': g('f-lead'),
-      'f-keyword': g('f-keyword'), 'f-options': g('f-options'), 'f-auto': c('f-auto'),
+      'f-keyword': g('f-keyword'), 'f-options': g('f-options'), 'f-auto': c('f-auto'), 'f-catalog': g('f-catalog'),
     };
     readRows();
   }
@@ -550,6 +552,45 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   // ---------------------------------------------------------------- 設定画面
   const dv = (id: string, fallback: string): string => (typeof settingsDraft?.[id] === 'string' ? (settingsDraft[id] as string) : fallback);
   const dc = (id: string, fallback: boolean): boolean => (typeof settingsDraft?.[id] === 'boolean' ? (settingsDraft[id] as boolean) : fallback);
+  /** 商品カタログのプルダウン(有料版・Mellojoy 版)と、選んだ種類のカートリンク(v1.5.9) */
+  function catalogLinkHtml(id: number, qty: number): string {
+    const item = catalogById(id);
+    if (!item) return '';
+    const url = cartLink('https://www.mellojoyjapan.com', id, qty);
+    return `<div class="note" style="margin:4px 0;word-break:break-all">カートリンク: <a href="${esc(url)}" target="_blank" rel="noopener" data-testid="catalog-url">${esc(url)}</a><br>${esc(item.name)}(${esc(item.code)})${item.price !== null ? ` ¥${item.price.toLocaleString('ja-JP')}` : ''}。販売開始と同時に、このリンクを1回だけ開きます。チェックアウトに着かなければ、下の商品名で一覧から探します。</div>`;
+  }
+  function catalogHtml(p: Product | null): string {
+    const sel = dv('f-catalog', p?.variantId ? String(p.variantId) : '');
+    const groups = [...new Set(CATALOG.map((c) => c.group))];
+    const opts = groups
+      .map((g) => `<optgroup label="${esc(g)}">${CATALOG.filter((c) => c.group === g).map((c) => `<option value="${c.variantId}"${String(c.variantId) === sel ? ' selected' : ''}>${esc(c.name)}(${esc(c.code)})${c.price !== null ? ` ¥${c.price.toLocaleString('ja-JP')}` : ''}</option>`).join('')}</optgroup>`)
+      .join('');
+    return `<label class="f">一覧から商品を選ぶ(任意・カートリンクを使う)<select data-testid="f-catalog" style="width:100%"><option value="">選ばない(下の商品名で一覧から探す)</option>${opts}</select></label>
+      <div data-testid="catalog-link">${catalogLinkHtml(Number(sel), Number(dv('f-qty', String(p?.quantity ?? 1))) || 1)}</div>
+      <p class="note" style="margin:0 0 4px">商品の一覧は ${CATALOG_VERSION} 時点です。</p>`;
+  }
+  function wireCatalog() {
+    const sel = q<HTMLSelectElement>('f-catalog');
+    if (!sel) return;
+    const refreshLink = () => {
+      const box = layer.querySelector('[data-testid="catalog-link"]');
+      if (box) box.innerHTML = catalogLinkHtml(Number(sel.value), Number(q<HTMLInputElement>('f-qty')?.value || '1') || 1);
+    };
+    sel.addEventListener('change', () => {
+      const item = catalogById(Number(sel.value));
+      if (item) {
+        // 一覧から探すとき(カートリンクで買えなかったとき)の商品名と、URL(お店のトップ)も入れる
+        const kw = q<HTMLTextAreaElement>('f-keyword');
+        if (kw) kw.value = catalogKeyword(item);
+        const u = q<HTMLInputElement>('f-url');
+        if (u && !u.value.trim()) u.value = 'https://www.mellojoyjapan.com/';
+      }
+      settingsDirty = true;
+      refreshLink();
+    });
+    q<HTMLInputElement>('f-qty')?.addEventListener('input', refreshLink);
+  }
+
   function settingsHtml(s: AppState): string {
     const p = s.product;
     // 無料版: 制限する項目は、無料版の値を見せて、押せなくする(「有料版限定」)
@@ -562,6 +603,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       ${settingsFlash ? `<div class="notice" role="status" data-testid="flash">${esc(settingsFlash)}</div>` : ''}
       ${warnings.map((w) => `<div class="warn" role="alert">${esc(w)}</div>`).join('')}
       <h3>商品</h3>
+      ${free || PROFILE.id !== 'mellojoy' ? '' : catalogHtml(p)}
       <label class="f">${esc(PROFILE.urlLabel)}${tag}<input type="url" inputmode="url" autocomplete="off" data-testid="f-url" value="${esc(free ? FREE_TOP_URL : dv('f-url', p?.url ?? ''))}" placeholder="${esc(PROFILE.urlPlaceholder)}"${lock}>${e('url')}</label>
       <button class="b sub small" data-testid="from-page" style="width:100%;margin-top:6px"${lock}>いま開いているページから登録</button>
       <p class="note" style="margin:0 0 4px" data-testid="url-note">${esc(PROFILE.urlNote)}</p>
@@ -606,6 +648,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   function wireSettings(s: AppState) {
     wireLicenseCard();
     wireTier();
+    wireCatalog();
     const val = (id: string) => (q<HTMLInputElement>(id)?.value ?? '').trim();
     const chk = (id: string) => q<HTMLInputElement>(id)?.checked ?? false;
     on('from-page', 'click', () => {
@@ -710,6 +753,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
               enabled: true,
               ...(parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').length > 0 ? { titleKeyword: parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').join('\n') } : {}),
               ...(parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '').length > 0 ? { optionKeywords: parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '') } : {}),
+              ...(catalogById(Number(val('f-catalog'))) ? { variantId: Number(val('f-catalog')) } : {}),
             };
       if (!free) readRows();
       const extra = (free ? [] : (itemsDraft ?? rowsOf(s)))
@@ -752,7 +796,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       if (Object.keys(fieldErrors).length > 0) {
         settingsDraft = {
           'f-url': val('f-url'), 'f-qty': val('f-qty'), 'f-max': val('f-max'), 'f-time': val('f-time'), 'f-lead': val('f-lead'),
-          'f-keyword': val('f-keyword'), 'f-options': q<HTMLTextAreaElement>('f-options')?.value ?? '', 'f-auto': chk('f-auto'),
+          'f-keyword': val('f-keyword'), 'f-options': q<HTMLTextAreaElement>('f-options')?.value ?? '', 'f-auto': chk('f-auto'), 'f-catalog': val('f-catalog'),
         };
         settingsFlash = '';
         warnings = ['入力内容を確認してください(赤字の項目)。'];

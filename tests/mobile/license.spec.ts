@@ -80,6 +80,7 @@ test('初回起動: 認証なしで無料版として使える。有料版限定
   await expect(tid(p.page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/');
   await expect(tid(p.page, 'f-qty')).toHaveValue('1');
   await expect(tid(p.page, 'item-add')).toHaveCount(0);
+  await expect(tid(p.page, 'f-catalog')).toHaveCount(0); // 一覧から選ぶのは有料版
   await expect(tid(p.page, 'paid-only').first()).toHaveText('有料版限定');
   await p.page.screenshot({ path: 'docs/screenshots/free-settings.png' });
   // 認証の画面は「ライセンスキーを入力」から。「無料版のまま使う」で戻れる
