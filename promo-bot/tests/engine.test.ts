@@ -276,22 +276,22 @@ describe('実投稿(外部APIは偽物)', () => {
 
 describe('本番の設定(Threads: 日中に2時間おき)', () => {
   const real = PRODUCTS[0];
-  it('Threads は日本時間の8〜21時台に、1日7回。間隔は1.5時間以上。Xは1日1回のまま', () => {
+  it('Threads は日本時間の8〜21時台に、1日6回。間隔は1.5時間以上。Xは1日1回のまま', () => {
     for (let d = 0; d < 30; d++) {
       const s = planDay(real.id, 'threads', dayN(d), real.platforms.threads!);
-      expect(s).toHaveLength(7);
+      expect(s).toHaveLength(6);
       for (const x of s) { const h = ((x.atMs + 9 * 3600_000) / 3600_000) % 24; expect(h).toBeGreaterThanOrEqual(8); expect(h).toBeLessThan(22.5); }
       for (let i = 1; i < s.length; i++) expect(s[i].atMs - s[i - 1].atMs).toBeGreaterThanOrEqual(1.5 * 3600_000);
       expect(planDay(real.id, 'x', dayN(d), real.platforms.x!)).toHaveLength(1);
     }
   });
-  it('15分ごとの Cron で10日回すと、毎日7回ずつ記録され、同じ文面は2日以内に出ず、見送りも出ない(ドライラン)', async () => {
+  it('15分ごとの Cron で10日回すと、毎日6回ずつ記録され、同じ文面は2日以内に出ず、見送りも出ない(ドライラン)', async () => {
     const env = baseEnv({ PREVIEW_UNAPPROVED: 'true' });
     const deps = makeDeps(noNetwork.fetch, 11);
     const start = jstMidnightUtcMs(DAY0);
     for (let q = 0; q < 10 * 96; q++) await runTick(env, { now: new Date(start + q * 15 * 60_000), deps, products: [real] });
     const r = rows(env, "platform='threads'");
-    expect(r.filter((x) => x.status === 'planned')).toHaveLength(70);
+    expect(r.filter((x) => x.status === 'planned')).toHaveLength(60);
     expect(r.filter((x) => x.status === 'skipped')).toHaveLength(0);
     const lastAt = new Map<string, number>();
     for (const x of r) {

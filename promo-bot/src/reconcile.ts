@@ -33,7 +33,7 @@ const POSTS_QUERY = (withMetrics: boolean) => `query GetPosts($input: PostsInput
 export async function listBufferPosts(deps: Deps, token: string, channelId: string, opts: { withMetrics?: boolean; first?: number } = {}): Promise<BufferPostNode[]> {
   const orgId = await bufferOrganizationId(deps, token);
   let lastErr: Error | null = null;
-  for (const dir of ['desc', 'DESC']) {
+  for (const dir of ['desc']) {
     try {
       const d = await gql(deps, token, POSTS_QUERY(!!opts.withMetrics), { first: opts.first ?? 30, input: { organizationId: orgId, filter: { channelIds: [channelId] }, sort: [{ field: 'createdAt', direction: dir }] } });
       return (d?.posts?.edges ?? []).map((e: any) => e.node as BufferPostNode).filter(Boolean);

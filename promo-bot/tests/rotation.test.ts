@@ -4,6 +4,7 @@ import { planDay } from '../src/planner.ts';
 import { hasLink, pickPost, textSimilarity } from '../src/bank.ts';
 import { computeWeights, engagementRate, weekKey, weeklyReview, angleWeights, MIN_TOTAL_POSTS } from '../src/metrics.ts';
 import { reconcileBuffer } from '../src/reconcile.ts';
+import { probeMetrics } from '../src/metrics.ts';
 import { getHistory, setSetting, getSetting } from '../src/store.ts';
 import { GOOD, baseEnv, makeDeps, makeFetch, makeProduct, noNetwork } from './helpers.ts';
 
@@ -161,5 +162,29 @@ describe('Buffer のタイムアウトの自動照合(再送しない)', () => {
   it('Buffer の設定がなければ、何もしない', async () => {
     const env = baseEnv({ DRY_RUN: 'false' });
     expect(await reconcileBuffer(env, T0, makeDeps(noNetwork.fetch))).toBeNull();
+  });
+});
+
+describe('読み取り専用の実API確認(probe)', () => {
+  it('直近の投稿済み1件ずつを読むだけ。GET だけで、設定は変えず、トークンは返さない', async () => {
+    const env = baseEnv({ DRY_RUN: 'false', X_BACKEND: 'buffer', BUFFER_API_TOKEN: 'buffer-secret-0123456789', BUFFER_CHANNEL_ID: 'CH1' } as any);
+    await setSetting(env.DB, 'threads_token', 'THREADS-SECRET-0123456789', '2026-12-01T00:00:00Z');
+    const ins = env.DB.raw.prepare("INSERT INTO post_log (created_at, product_id, platform, bank_id, slot_key, mode, status, remote_id, text) VALUES ('2026-12-14T00:00:00Z', 'p', ?, 'b', ?, 'live', 'posted', ?, ?)");
+    ins.run('threads', '2026-12-14#0', 'TH1', 'ts'); ins.run('x', '2026-12-14#0', 'XR1', 'Xの本文');
+    const before = env.DB.raw.prepare('SELECT COUNT(*) AS n FROM settings').get().n;
+    const f = makeFetch((c) => {
+      if (c.url.includes('/insights')) return { status: 403, body: { error: { message: 'permission THREADS-SECRET-0123456789 threads_manage_insights', code: 10 } } };
+      if (c.url.includes('graph.threads.com')) return { body: { id: 'TH1' } };
+      if (c.body.includes('GetOrganizations')) return { body: { data: { account: { organizations: [{ id: 'O' }] } } } };
+      return { body: { data: { posts: { edges: [{ node: { id: 'B1', text: 'Xの本文', status: 'sent', metrics: [{ type: 'impressions', name: 'Impressions', value: 12 }] } }] } } } };
+    });
+    const r: any = await probeMetrics(env, makeDeps(f.fetch));
+    expect(r.threads.insights_available).toBe(false);
+    expect(r.threads.own_post_readable).toBe(true);
+    expect(JSON.stringify(r)).not.toContain('THREADS-SECRET');
+    expect(r.x.metrics_present).toBe(true);
+    expect(f.calls.every((c) => c.method === 'GET' || c.url.includes('buffer'))).toBe(true);
+    expect(f.calls.some((c) => c.body.includes('CreatePost'))).toBe(false);
+    expect(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM settings').get().n).toBe(before);
   });
 });

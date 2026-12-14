@@ -10,7 +10,7 @@
   "cooldownDays": 14,
   "platforms": {
     "threads": {
-      "postsPerDay": 7,
+      "postsPerDay": 6,
       "windows": [
         {
           "startHour": 8,
@@ -44,7 +44,8 @@
       "minIntervalHours": 1.5,
       "cooldownDays": 5,
       "topicTag": "メロジョイ",
-      "maxLinkPostsPerDay": 2
+      "maxLinkPostsPerDay": 2,
+      "maxNormalPostsPerDay": 5
     },
     "x": {
       "postsPerDay": 1,
@@ -1129,16 +1130,553 @@
       "text": "メロジョイ好きさん、販売前の準備って人それぞれだよね🍰\n前日に充電、当日は回線チェック…みんなはどんな準備してる？📱",
       "approvedHash": "2656d30ca9bfafdc14969843624b769bc416937378275a153bc5c449cd66ad88",
       "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "p-01",
+      "angle": "persona-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "販売前にやるのは3つだけ。ログイン、配送先、支払い方法。",
+      "approvedHash": "f3bed3d69a3883502c60af34dd62c3b3321b090f7cbb72c82798d71097bcb8e8",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-02",
+      "angle": "persona-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "配送先の入力は前日に済ませておく。当日は触らない。",
+      "approvedHash": "ae3dd5706e7edd70cdde8738df699f91baa912c025a428758d27ab4e66861882",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-03",
+      "angle": "persona-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "支払い方法は、使えるか前日に確認。当日に気づくと詰む。",
+      "approvedHash": "6b097e9a7e63f44238c1ed1ba29139d975c9e2799f47246c9ff10e0918cd0210",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-04",
+      "angle": "persona-pay",
+      "platforms": [
+        "threads"
+      ],
+      "text": "Face IDの自動入力、決済前に一度試しておくと安心。",
+      "approvedHash": "8c0d19e239995201ffff34ca46dcfcb2304e4bb7198f58fb036e58d728ecb5fd",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-05",
+      "angle": "persona-tech",
+      "platforms": [
+        "threads"
+      ],
+      "text": "販売ページはタブ1枚に絞る。タブが多いと重くなる。",
+      "approvedHash": "2e22bb915e56e9becf3482daff15e7b48fa47bce7230e02c154cf27b1c36562d",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-06",
+      "angle": "persona-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "充電は80%以上で待つ。開始前に切れたら終わり🔋",
+      "approvedHash": "78af6478abab2441866c4c869cac674bcfe5c5f64579857fb8705bf8736df47a",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-07",
+      "angle": "persona-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "画面の自動ロックは、待つ間だけ長めに。暗くなると地味に焦る。",
+      "approvedHash": "4c09eae880ec0f9118fbfec5a26cc251ccdbc17bda8ae71f09b1fd6b5f7b42c3",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-08",
+      "angle": "persona-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "時計は自動設定に。数秒のズレでも気分が悪い⏰",
+      "approvedHash": "fa274fe71ffea4994c9348b60b4dc9f566db131f37fbea2b125a484ab92f1cfc",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-09",
+      "angle": "persona-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "通知はオンにしておく。見逃すのが一番もったいない。",
+      "approvedHash": "7dc61ade01aae7224937e3cfaa0c7c4778130e9afafbc062f17741e46b5687a1",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-10",
+      "angle": "persona-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "リマインダーは販売の5分前。ギリギリに起きると焦る。",
+      "approvedHash": "dd0e78c71010a6822123566a5437c75658c43fe029481e8c2d37566898db3320",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-11",
+      "angle": "persona-net",
+      "platforms": [
+        "threads"
+      ],
+      "text": "Wi-Fiが弱い部屋なら、モバイル回線に切り替えるのも手📶",
+      "approvedHash": "ecfa4058cb494300ed346e2ac393c8da4f3f71aed2287354e328b1501e2bf992",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-12",
+      "angle": "persona-net",
+      "platforms": [
+        "threads"
+      ],
+      "text": "他のアプリは閉じておく。メモリが空くと動きが軽い。",
+      "approvedHash": "47402dc7a89829e69c8c3329af70858276247ad3b395da394aa967c67e46554c",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-13",
+      "angle": "persona-net",
+      "platforms": [
+        "threads"
+      ],
+      "text": "低電力モードはオフにしておく。動作が重くなることがある。",
+      "approvedHash": "cc91890e9799f693944f77ebc27d3a661748e78677bd7c545851d2714be66427",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-14",
+      "angle": "persona-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "順番待ちで連打すると、並び直しになる店もある。待つのが基本。",
+      "approvedHash": "ba6fdeee83da477caa3a9a7565ab568070c49b23508a034490fa9ce84ddd5fcc",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-15",
+      "angle": "persona-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "順番待ちは、ツールでも飛ばせない。待つ場所は誰でも同じ。",
+      "approvedHash": "6c528cbb441f8925ef73cb00d8cd2eba7d69643b1853b74cb49b3b717b0a118d",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-16",
+      "angle": "persona-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "CAPTCHAが出たら、落ち着いて自分で。連打は逆に遅い。",
+      "approvedHash": "5bbf890420a962a0104eacee5bf926953c8e27d1692c630434638bf8b73090cf",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-17",
+      "angle": "persona-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "更新ボタンの連打は、だいたい損。手順を決めて動くほうが強い。",
+      "approvedHash": "97f499fa4693709865be58b2f0292317692bb4e654a6c7475cb4596375ac7e42",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-18",
+      "angle": "persona-pay",
+      "platforms": [
+        "threads"
+      ],
+      "text": "決済前の確認画面で、個数だけは必ず見る👀",
+      "approvedHash": "cc4c2d395f0316f13ae193dc514d6bb9d405ec91f76b00e6c550827544f897ec",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-19",
+      "angle": "persona-pay",
+      "platforms": [
+        "threads"
+      ],
+      "text": "送料の表示も、確定前にもう一回。見落としやすいところだよ。",
+      "approvedHash": "7d3be1ed8ff39b5648390a8692091d50898219348ef7586d3da38dcc36f65685",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-20",
+      "angle": "persona-pay",
+      "platforms": [
+        "threads"
+      ],
+      "text": "決済は最後に自分でポチる。そこだけは人間の仕事💳",
+      "approvedHash": "b63079430abfe843e110392989eaef7915382da8b7e1de216db700131945b125",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-21",
+      "angle": "persona-tech",
+      "platforms": [
+        "threads"
+      ],
+      "text": "Safariの拡張は、サイトごとの許可が要る。オンにしただけでは動かない。",
+      "approvedHash": "d591b0402d4063d685ffbddb213aad6f1823ceafe53db13eb36477d29dc719c3",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-22",
+      "angle": "persona-tech",
+      "platforms": [
+        "threads"
+      ],
+      "text": "Userscriptsは、App Storeの無料アプリ。入れ方の入口はそこから。",
+      "approvedHash": "98f5858a27f9c9261886b282b3cb96a70534ba10e1b965ba0fffd778caeb29eb",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-23",
+      "angle": "persona-tech",
+      "platforms": [
+        "threads"
+      ],
+      "text": "拡張がオンなのに動かないときは、まずページを開き直す🔄",
+      "approvedHash": "1ccf3bd4c0fefff3d78878ab1c14d6e06815f6fee34427a510ff6648a49285a0",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-24",
+      "angle": "persona-tech",
+      "platforms": [
+        "threads"
+      ],
+      "text": "ZIPは「ファイル」アプリでタップして展開。フォルダを動かしたら選び直し。",
+      "approvedHash": "f1471a5cd8c504ae77cf01488f4a2b1da9a19545d0c8e21417110aaf9c87ea0b",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-25",
+      "angle": "persona-tech",
+      "platforms": [
+        "threads"
+      ],
+      "text": "攻略の基本は、探す→開く→入れる、の3手を短くすること。",
+      "approvedHash": "abc0e10559f5b91e639bd15346b6c4c05260d68db0a94bc07fe956657b66c3e9",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-26",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "毎回同じ手順で動くと、焦ってもミスが減るよ。",
+      "approvedHash": "8d380a725716a8b6ca400ae3cb0aeaad1bfe8b5363039dce9e5e7a051d591b53",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-27",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "練習用の模擬ストアで、操作を体に入れておく。",
+      "approvedHash": "7d90276dc3c1563c3be17dee88ce134e39f16b04e54810e5b51ac897fccab37c",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-28",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "開始の1分前は触らずに待つ。操作より、待つ姿勢。",
+      "approvedHash": "33acf995d6eb8d8489bcf625d05d1559fe71c37e0047354c6134b4ed6ad207ec",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-29",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "うっかり買いを防ぐのも、攻略のうち。最後の確認は省かない。",
+      "approvedHash": "94f6c7a15d2ae26c7224adf2268592cabec68c30f9ddf853a822a8c01b6df731",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-30",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "買えなかった日は、何が遅かったかだけ見る。落ち込むのはそのあと。",
+      "approvedHash": "4c95f0fe6c945169a36af266eb4317420a55190fbbbbedda5ce12f554ce8b89f",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-31",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "準備のコツは、前日に8割終わらせること。当日は仕上げだけ。",
+      "approvedHash": "2c9737f642099db78ef1fe3bf5b5c8384d6dcbc92b10678d9a4691adf6d79ac4",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-32",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "当日の自分は信用しない。前日の自分に任せる。",
+      "approvedHash": "ce4ce32667d40d97de055f94f2994be2c2824cafe266a6b507b8fa66ca6a57b0",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-33",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "画面を閉じない、更新しない、慌てない。この3つだけ守ればいい。",
+      "approvedHash": "12a8d3ae29b08438a3ae211d40ffedd45a715a7a0e00073533d6ff7a8ce93f02",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-34",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "買えなかった日も、準備は無駄にならない。次に効く。",
+      "approvedHash": "5db8cb4276449afb248b09e9d39c93ffa84ab9d6d9471f4a06345afec27b0c91",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-35",
+      "angle": "persona-mind",
+      "platforms": [
+        "threads"
+      ],
+      "text": "手で探すより、探す係を決めたほうが速い。",
+      "approvedHash": "4b05dd8dc6a233571d15834d48520c2159b0377a5df575a65ae513f3920c1346",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-a1",
+      "angle": "pr-named",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "手で探してる間に、売り切れる。\n探すのはツールに任せよう📱\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "786fe8d11f01542a4838171543d3d83ef26b6a7508de4db3e065fb36d01f910e",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-a2",
+      "angle": "pr-named",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "1個じゃ足りない人へ。\n商品も個数も指名できる有料版(買い切り1,980円・ライセンス発行は申請後1〜2日が目安)\n無料版で動きを見る👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "764c174c4d604903bee76037f665a3b67c43ba56f968d37ea56fdc16f0ca18fe",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-a3",
+      "angle": "pr-freepick",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "更新連打より、ツール。\niPhoneで動く購入支援、無料で試せる👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "3f49974dd899c5f5f01fa50d5dbdd5c7729dd75a99748f3afde1d048d92226f8",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-a4",
+      "angle": "pr-named",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "販売開始、毎回探してる間に終わってる…\nそんな人は、探す係をツールに🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "8e0814d3706e60566becaac56e28ae30ae32364e50e2cdb92a29e79269d5bc4d",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "p-a5",
+      "angle": "pr-named",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "「あと1個」を手で探すの、もうやめよう。\n指名できる有料版(買い切り1,980円・ライセンス発行は申請後1〜2日が目安)\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "04765a9784bbecbc7e5931b1018241e296aff90bc132276b8eb63bd7ebf3eee8",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-01",
+      "angle": "react",
+      "kind": "react",
+      "phase": "before",
+      "platforms": [
+        "threads"
+      ],
+      "text": "もうすぐ開始。ログイン・配送先・支払い、最後に見ておこう🧭",
+      "approvedHash": "eecccf8aad9387d5366432d31af690ccbdf07be501cdd5942f5a5d2baeb9f833",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-02",
+      "angle": "react",
+      "kind": "react",
+      "phase": "before",
+      "platforms": [
+        "threads"
+      ],
+      "text": "開始前は更新しない。画面を開いたまま待つのが吉。",
+      "approvedHash": "faaf73c76a535c31099aa024389afdc57236f7a1bbe803469c06ba54ededd793",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-03",
+      "angle": "react",
+      "kind": "react",
+      "phase": "before",
+      "platforms": [
+        "threads"
+      ],
+      "text": "充電と回線、今のうちに確認しておこう。電池切れがいちばん痛い。",
+      "approvedHash": "910734b73c814f72ba12ee49f63c42e86936050b4c0193a049b8dc5aee87db66",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-04",
+      "angle": "react",
+      "kind": "react",
+      "phase": "before",
+      "platforms": [
+        "threads"
+      ],
+      "text": "開始まであと少し。深呼吸して、手順どおりにいこう。",
+      "approvedHash": "227d6091ba121303f2726158b80a5adcea3dd597a3e5af99c96103fe167bca64",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-05",
+      "angle": "react",
+      "kind": "react",
+      "phase": "after",
+      "platforms": [
+        "threads"
+      ],
+      "text": "開始直後は混みやすい。順番待ちが出ても連打しない。",
+      "approvedHash": "7b3a496a7721e12cb54faf91d8e7777ba4916c109d853094a99da4a27485b970",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-06",
+      "angle": "react",
+      "kind": "react",
+      "phase": "after",
+      "platforms": [
+        "threads"
+      ],
+      "text": "決済前の画面は、個数と送料をもう一回。慌てた直後がいちばんミスる。",
+      "approvedHash": "7783e5f86bf418ee6a0a3cc3cfc207dd8b66788c69ac3781da4217521dedcb58",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-07",
+      "angle": "react",
+      "kind": "react",
+      "phase": "after",
+      "platforms": [
+        "threads"
+      ],
+      "text": "売り切れ表示が出たら、深追いしないで次に備えよう。",
+      "approvedHash": "849187caca5a415c690ad0da0d54641bb6261bb7e3fa6de9f36d51608647a500",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-08",
+      "angle": "react",
+      "kind": "react",
+      "phase": "after",
+      "platforms": [
+        "threads"
+      ],
+      "text": "買えた人も買えなかった人も、手順を振り返ると次に効く。",
+      "approvedHash": "8210e8f77e8de7f521f9bf5ed6c9b372b5a48919989a85a3bb8db56b3e622c9b",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-09",
+      "angle": "react",
+      "kind": "react",
+      "phase": "any",
+      "platforms": [
+        "threads"
+      ],
+      "text": "動きがあったときほど、慌てないのが正解だよ。",
+      "approvedHash": "37262953f059527388087652ce8a63ad4a98d20dbaf6a0c234fb7553b50fcd61",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-10",
+      "angle": "react",
+      "kind": "react",
+      "phase": "any",
+      "platforms": [
+        "threads"
+      ],
+      "text": "落ち着いて、まず手元の準備を確認しよう。",
+      "approvedHash": "889425891662f83b773cc3377b03e52dc01984e03f946f385d678e3d22966dbf",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
+    },
+    {
+      "id": "rx-11",
+      "angle": "react",
+      "kind": "react",
+      "phase": "any",
+      "platforms": [
+        "threads"
+      ],
+      "text": "販売ページの案内を見るのが、いちばん安心だよ。",
+      "approvedHash": "f95da95a6df39914616a0b6b7ca36662acfaefaa9531767cc1676c06afdd1385",
+      "approvedAt": "2026-12-15T00:00:00.000Z"
     }
   ],
   "engage": {
-    "enabled": false,
+    "enabled": true,
     "queries": [
       "メロジョイ"
     ],
     "searchType": "TOP",
     "maxPerDay": 5,
-    "minIntervalHours": 2,
+    "minIntervalHours": 1,
     "windows": [
       {
         "startHour": 9,
@@ -1146,7 +1684,7 @@
       }
     ],
     "authorCooldownDays": 7,
-    "maxPostAgeHours": 72,
+    "maxPostAgeHours": 24,
     "skipAuthors": [],
     "skipTextPatterns": [
       "転売",
@@ -1162,36 +1700,156 @@
     ],
     "texts": [
       {
-        "id": "q1",
+        "id": "q-queue",
         "kind": "quote",
-        "text": "メロジョイの争奪戦、本当に大変ですよね…🥲\niPhoneで使える購入アシストの無料版を作りました！\n入れ方は約2分の動画で紹介してます👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+        "topics": [
+          "順番待ち",
+          "待機",
+          "並び"
+        ],
+        "text": "順番待ちは連打しないで待つのが基本。開き直すと並び直しになる店もあるよ。",
+        "approvedHash": "27a67e68170e2f9883a36d8e0813b8e771fe52dc422db5ef41e79ca8768376ac"
       },
       {
-        "id": "q2",
+        "id": "q-oversold",
         "kind": "quote",
-        "text": "気持ち、すごくわかります😭\n私もメロジョイ用に、iPhoneの購入アシスト(無料版あり)を作りました。\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+        "topics": [
+          "売り切れ",
+          "完売",
+          "買えなかった",
+          "買えない"
+        ],
+        "text": "売り切れた日は、何が遅かったかだけ振り返ると次に効く。準備のどこが重いかが見えるよ。",
+        "approvedHash": "79b49d5871c1460f10b72398fc3bc54a0e893110a5363fc1f2df855c636051cb"
       },
       {
-        "id": "q3",
+        "id": "q-prep",
         "kind": "quote",
-        "text": "次のメロジョイに向けて準備してる人も多そう🎄\n無料のiPhone用ツール、よかったら使ってみてください！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+        "topics": [
+          "準備",
+          "前日",
+          "配送先",
+          "ログイン"
+        ],
+        "text": "前日に8割終わらせるのがコツ。配送先と支払い方法を先に確認しておくと、当日が楽になるよ。",
+        "approvedHash": "482840995c2ee8e8a94210ebea7d6024ac6bd43bf326b33d60ed5f80cbae2fa1"
       },
       {
-        "id": "r1",
-        "kind": "reply",
-        "text": "わかります〜！メロジョイ用に、iPhoneで使える購入アシスト(無料版あり)を作りました🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+        "id": "q-pay",
+        "kind": "quote",
+        "topics": [
+          "決済",
+          "支払い",
+          "カード"
+        ],
+        "text": "決済前は、個数と送料をもう一回。慌てた直後がいちばんミスしやすいよ。",
+        "approvedHash": "91291d5a5571502bdcfed8084918817218bc8cb1d3f2aef4f5f6865c6378de92"
       },
       {
-        "id": "r2",
-        "kind": "reply",
-        "text": "販売前のバタバタ、大変ですよね😭\n準備用のiPhoneツールを無料公開してます！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+        "id": "q-refresh",
+        "kind": "quote",
+        "topics": [
+          "更新",
+          "リロード",
+          "連打"
+        ],
+        "text": "更新連打より、手順を決めて動くほうが落ち着けるよ。",
+        "approvedHash": "f73e1710a7934704193f34734fee9b7efa2d3dbd06b8b2c4463098e8e75655d5"
       },
       {
-        "id": "r3",
+        "id": "q-safari",
+        "kind": "quote",
+        "topics": [
+          "Safari",
+          "サファリ",
+          "iPhone",
+          "アイフォン"
+        ],
+        "text": "iPhoneのSafariは、タブを1枚に絞ると軽く動くよ。",
+        "approvedHash": "63a4665dd12f8232efd9c82a0f59eeba962fc5a754076134179290317e350e7c"
+      },
+      {
+        "id": "q-captcha",
+        "kind": "quote",
+        "topics": [
+          "CAPTCHA",
+          "キャプチャ",
+          "ロボット"
+        ],
+        "text": "CAPTCHAは焦らず自分で。連打すると余計に時間がかかるよ。",
+        "approvedHash": "52920c373e62841562720a518f904d3aa673f20c9f68f34bbfa400a9f17bc398"
+      },
+      {
+        "id": "q-time",
+        "kind": "quote",
+        "topics": [
+          "12時",
+          "開始",
+          "販売時間"
+        ],
+        "text": "開始の5分前にリマインダーを入れておくと、気づいたら終わってた、を防げるよ。",
+        "approvedHash": "b87cf7b7654299342e19ae24e406b167f0207d2c77954881c8ae5c715f224386"
+      },
+      {
+        "id": "r-queue",
         "kind": "reply",
-        "text": "次の販売に向けて、iPhoneで準備できるツールを作りました！\n無料版あります🎄\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+        "topics": [
+          "順番待ち",
+          "待機",
+          "並び"
+        ],
+        "text": "順番待ちは、画面を閉じず更新もしないで待つのが基本です。開き直すと並び直しになる店もあります。",
+        "approvedHash": "a1dbe125c25c59a5c8dffd7d82fc99348d514dd78436b9ae55817231d365f703"
+      },
+      {
+        "id": "r-pay",
+        "kind": "reply",
+        "topics": [
+          "決済",
+          "支払い",
+          "カード",
+          "配送先"
+        ],
+        "text": "配送先と支払い方法は、前日までに確認しておくと当日が楽ですよ。決済前は個数と送料をもう一度見てください。",
+        "approvedHash": "0963ed5c6d2c06bb80de1d8a74a1e5b14e9f8bdaf0642a129f826e58fdf2d228"
+      },
+      {
+        "id": "r-install",
+        "kind": "reply",
+        "topics": [
+          "Userscripts",
+          "入れ方",
+          "導入",
+          "拡張"
+        ],
+        "text": "Userscriptsは、App Storeの無料アプリです。入れたあと、Safariの「機能拡張を管理」でオンにして、サイトでの許可も忘れずに。",
+        "approvedHash": "3c37892fa5ed23d1c4e0bd248a2169ff2c46544a871aa3e7ba15d7b8433ee3e4"
+      },
+      {
+        "id": "r-notwork",
+        "kind": "reply",
+        "topics": [
+          "動かない",
+          "出てこない",
+          "反応しない"
+        ],
+        "text": "拡張がオンなのに動かないときは、まずページを開き直してみてください。サイトでの許可が出ているかも確認を。",
+        "approvedHash": "a5eb263c7080883626412f115b0e8d61bfc307b56ac0df1e9d6580d6a724f3c8"
+      },
+      {
+        "id": "r-captcha",
+        "kind": "reply",
+        "topics": [
+          "CAPTCHA",
+          "キャプチャ",
+          "ロボット"
+        ],
+        "text": "CAPTCHAは、落ち着いて自分で操作すれば大丈夫です。連打すると、かえって時間がかかることがあります。",
+        "approvedHash": "6e9b3dc8d4581271776878097dde2f3c50dcee8c717c9a2fb8a371e37447fd3a"
       }
-    ]
+    ],
+    "maxQuotePerDay": 2,
+    "maxReplyPerDay": 3
   },
   "strictLink": true
 }

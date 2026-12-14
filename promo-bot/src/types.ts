@@ -26,6 +26,8 @@ export interface Env {
   ADMIN_KEY?: string;
   THREADS_TOKEN?: string;
   THREADS_USER_ID?: string;
+  /** X の公式API(読み取り)の Bearer トークン。未設定なら X 監視は「接続待ち」。 */
+  X_BEARER_TOKEN?: string;
   X_CONSUMER_KEY?: string;
   X_CONSUMER_SECRET?: string;
   X_ACCESS_TOKEN?: string;
@@ -65,6 +67,10 @@ export interface BankPost {
   availability?: Partial<Record<Platform, { from?: string; until?: string }>>;
   /** 配信から外す理由(空でない文字列なら、どの媒体でも選ばない)。文面は消さずに残す。 */
   disabled?: string;
+  /** 'react': X 監視の新着をきっかけに出す「速報」の文面。通常の枠では選ばない。 */
+  kind?: 'react';
+  /** react の文面が使える時間帯(販売前 11:00〜、販売後 12:00〜13:30 の日本時間。any は問わない)。 */
+  phase?: 'before' | 'after' | 'any';
 }
 
 export interface Window { startHour: number; endHour: number }
@@ -78,6 +84,8 @@ export interface PlatformPolicy {
   topicTag?: string;
   /** 1日(日本時間)に出してよい「リンクつきの宣伝」の本数の上限。超えたら、リンクなしの文面だけを選ぶ。省略時は制限なし。 */
   maxLinkPostsPerDay?: number;
+  /** 1日(日本時間)に出してよい「リンクなしの通常投稿(速報を含む)」の本数の上限。省略時は制限なし。 */
+  maxNormalPostsPerDay?: number;
   /** このプラットフォームでは、これを全部含む文面(リンク込みの最終文面)だけを使う。例: 無料版の note 記事のURL。省略時は制限なし。 */
   textMustInclude?: string[];
   /** この正規表現のどれかに当たる文面は使わない(大文字小文字を区別しない)。省略時は制限なし。 */
@@ -85,13 +93,16 @@ export interface PlatformPolicy {
 }
 
 /** 引用・返信に使う文面。所有者が承認したものだけ使う(approvalHash は id を "engage:<id>" として計算)。 */
-export interface EngageText { id: string; kind: 'quote' | 'reply'; text: string; approvedHash?: string; approvedAt?: string }
+export interface EngageText { id: string; kind: 'quote' | 'reply'; /** 相手の投稿にこのどれかの語が含まれるときだけ使う(文脈に沿った補足)。 */ topics: string[]; text: string; approvedHash?: string; approvedAt?: string }
 export interface EngageConfig {
   enabled: boolean;
   /** キーワード検索の語(例: メロジョイ)。 */
   queries: string[];
   searchType?: 'TOP' | 'RECENT';
   maxPerDay: number;
+  /** 引用の1日の上限 / 返信の1日の上限(合計は maxPerDay まで)。 */
+  maxQuotePerDay?: number;
+  maxReplyPerDay?: number;
   minIntervalHours: number;
   /** 日本時間の、実行してよい時間帯。 */
   windows: Window[];

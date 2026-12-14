@@ -15,6 +15,8 @@ import { lintPost } from './lint.ts';
 import { deleteSetting, getSetting, logEvent, setSetting } from './store.ts';
 import { planDay } from './planner.ts';
 import { jstDateString, sha256Hex } from './text.ts';
+import { probeMetrics } from './metrics.ts';
+import { xwatchStatus } from './xwatch.ts';
 
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o, null, 2), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 
@@ -81,12 +83,18 @@ export async function handleRequest(req: Request, env: Env, deps: Deps = default
       const cfg = p.engage;
       const texts = cfg ? await Promise.all(cfg.texts.map(async (t) => ({ id: t.id, kind: t.kind, approved: await isEngageApproved(t), lint_ok: lintPost(t.text, { platform: 'threads', product: p, template: false }).ok }))) : [];
       const recent = await env.DB.prepare('SELECT created_at, mode, kind, target_id, target_author, text_id, status, detail FROM engage_log WHERE product_id = ? ORDER BY id DESC LIMIT 15').bind(p.id).all();
-      out.push({ product: p.id, enabled: !!cfg?.enabled, live_switch: env.ENGAGE_LIVE === 'true', halted: await engageHalt(env), search_pause_until: await getSetting(env.DB, 'engage_search_pause_until'), config: cfg ? { queries: cfg.queries, maxPerDay: cfg.maxPerDay, minIntervalHours: cfg.minIntervalHours, windows: cfg.windows } : null, texts, recent: recent.results });
+      out.push({ product: p.id, enabled: !!cfg?.enabled, live_switch: env.ENGAGE_LIVE === 'true', halted: await engageHalt(env), quote_halt: await getSetting(env.DB, 'halt:engage_quote'), reply_halt: await getSetting(env.DB, 'halt:engage_reply'), config: cfg ? { queries: cfg.queries, maxPerDay: cfg.maxPerDay, minIntervalHours: cfg.minIntervalHours, windows: cfg.windows } : null, texts, recent: recent.results });
     }
     return json(out);
   }
   if (req.method === 'POST' && path === '/engage/halt') { await setSetting(env.DB, 'halt:engage', `${nowIso} 手動停止`, nowIso); await logEvent(env.DB, 'warn', 'engage_halted', '手動停止', nowIso); return json({ ok: true, halted: 'engage' }); }
-  if (req.method === 'POST' && path === '/engage/resume') { await deleteSetting(env.DB, 'halt:engage'); await deleteSetting(env.DB, 'engage_search_pause_until'); await logEvent(env.DB, 'info', 'resumed', 'engage', nowIso); return json({ ok: true, resumed: 'engage' }); }
+  if (req.method === 'POST' && path === '/engage/resume') { for (const k of ['halt:engage', 'halt:engage_quote', 'halt:engage_reply', 'engage_quote_retry_at', 'engage_reply_retry_at']) await deleteSetting(env.DB, k); await logEvent(env.DB, 'info', 'resumed', 'engage', nowIso); return json({ ok: true, resumed: 'engage' }); }
+  // 読み取り専用の実API確認: 直近の送信済み(投稿済み)の各1件について、成果の数字が取れるかだけを調べる。投稿・保存・設定の変更はしない。トークンは返さない。
+  if (req.method === 'GET' && path === '/probe') return json(await probeMetrics(env, deps));
+  // X 監視(@mimi_mello_)の状態と、停止・再開。
+  if (req.method === 'GET' && path === '/xwatch') return json(await xwatchStatus(env));
+  if (req.method === 'POST' && path === '/xwatch/halt') { await setSetting(env.DB, 'halt:xwatch', `${nowIso} 手動停止`, nowIso); return json({ ok: true, halted: 'xwatch' }); }
+  if (req.method === 'POST' && path === '/xwatch/resume') { await deleteSetting(env.DB, 'halt:xwatch'); await deleteSetting(env.DB, 'xwatch_pause_until'); await logEvent(env.DB, 'info', 'resumed', 'xwatch', nowIso); return json({ ok: true, resumed: 'xwatch' }); }
   // 成果の集計と、週次の訴求配分。測れないものは「欠測」。売上の推測はしない。
   if (req.method === 'GET' && path === '/metrics') {
     const summary = await getSetting(env.DB, 'metrics_summary');
