@@ -87,6 +87,12 @@ export async function handleRequest(req: Request, env: Env, deps: Deps = default
   }
   if (req.method === 'POST' && path === '/engage/halt') { await setSetting(env.DB, 'halt:engage', `${nowIso} 手動停止`, nowIso); await logEvent(env.DB, 'warn', 'engage_halted', '手動停止', nowIso); return json({ ok: true, halted: 'engage' }); }
   if (req.method === 'POST' && path === '/engage/resume') { await deleteSetting(env.DB, 'halt:engage'); await deleteSetting(env.DB, 'engage_search_pause_until'); await logEvent(env.DB, 'info', 'resumed', 'engage', nowIso); return json({ ok: true, resumed: 'engage' }); }
+  // 成果の集計と、週次の訴求配分。測れないものは「欠測」。売上の推測はしない。
+  if (req.method === 'GET' && path === '/metrics') {
+    const summary = await getSetting(env.DB, 'metrics_summary');
+    const counts = await env.DB.prepare('SELECT platform, source, COUNT(*) AS posts, SUM(views IS NOT NULL) AS with_views FROM post_metrics GROUP BY platform, source').all();
+    return json({ weights_week: await getSetting(env.DB, 'weights_week'), weights: { threads: await getSetting(env.DB, 'angle_weights:threads'), x: await getSetting(env.DB, 'angle_weights:x') }, last_review: summary ? JSON.parse(summary) : null, stored: counts.results });
+  }
   if (req.method === 'POST' && path === '/halt') {
     const b = await body();
     const pl = platformOf(b.platform ?? '*');

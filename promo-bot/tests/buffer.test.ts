@@ -184,11 +184,11 @@ describe('エンジン: X を Buffer 経由で投稿(初期は無効・排他・
 
     // 停止中は何もしない
     await runTick(env, { now: new Date(t.getTime() + 20 * 60_000), deps: makeDeps(f.fetch), products: [p] });
-    expect(f.calls).toHaveLength(1);
+    expect(f.calls.filter((x) => x.body.includes('CreatePost'))).toHaveLength(1); // 投稿の送信は1回だけ(照合の問い合わせは数えない)
     // 人が停止を解除しても、同じ枠は、DB の一意制約で二度と送られない
     env.DB.raw.prepare("DELETE FROM settings WHERE key = 'halt:x'").run();
     await runTick(env, { now: new Date(t.getTime() + 40 * 60_000), deps: makeDeps(f.fetch), products: [p] });
-    expect(f.calls).toHaveLength(1);
+    expect(f.calls.filter((x) => x.body.includes('CreatePost'))).toHaveLength(1); // 投稿の送信は1回だけ(照合の問い合わせは数えない)
     expect(rows(env)).toHaveLength(1);
   });
   it('通信の失敗(送れたか不明)も、同じ扱い', async () => {

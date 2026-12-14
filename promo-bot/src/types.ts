@@ -74,6 +74,8 @@ export interface PlatformPolicy {
   cooldownDays?: number;
   /** Threads のトピックタグ(API の topic_tag)。1〜50文字・ピリオドとアンパサンド不可。省略時は付けない。 */
   topicTag?: string;
+  /** 1日(日本時間)に出してよい「リンクつきの宣伝」の本数の上限。超えたら、リンクなしの文面だけを選ぶ。省略時は制限なし。 */
+  maxLinkPostsPerDay?: number;
   /** このプラットフォームでは、これを全部含む文面(リンク込みの最終文面)だけを使う。例: 無料版の note 記事のURL。省略時は制限なし。 */
   textMustInclude?: string[];
   /** この正規表現のどれかに当たる文面は使わない(大文字小文字を区別しない)。省略時は制限なし。 */

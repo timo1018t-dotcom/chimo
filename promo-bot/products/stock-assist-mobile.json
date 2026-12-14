@@ -42,8 +42,9 @@
         }
       ],
       "minIntervalHours": 1.5,
-      "cooldownDays": 2,
-      "topicTag": "メロジョイ"
+      "cooldownDays": 5,
+      "topicTag": "メロジョイ",
+      "maxLinkPostsPerDay": 2
     },
     "x": {
       "postsPerDay": 1,
@@ -735,10 +736,390 @@
       },
       "approvedHash": "b1c48a195bb810feec992de1d0030ada4725ea1b56c3430291580a9e27b54dde",
       "approvedAt": "2026-12-12T16:16:54.378Z"
+    },
+    {
+      "id": "v9-a01",
+      "angle": "p-named",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "サンタさんにメロンにゃんって書いてあったら、別の1個じゃ困るよね🎄\nメロジョイの購入支援ツール、無料版は対象から1個で商品は選べません。名前を指定したい方は買い切り1,980円。\niPhoneでの使い方はこちら👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "availability": {
+        "threads": {
+          "from": "2026-12-15",
+          "until": "2026-12-24"
+        },
+        "x": {
+          "from": "2026-12-15",
+          "until": "2026-12-24"
+        }
+      },
+      "approvedHash": "062a98c01ab94f241366b7e43394a2201a89f61e9f9314f33a8e48425740906e",
+      "approvedAt": "2026-12-14T15:02:01.994Z"
+    },
+    {
+      "id": "v9-a02",
+      "angle": "p-named",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "欲しいのは「この子」なのに、別の子が来ても困る🥲\n無料版は、対象の一覧から1個を探す形で、商品の指定はできません。\n商品名を指定したい方は、有料版(買い切り1,980円)です。違いはこちら👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "662f4751d2139107ecfa759b90b2848d01305643f566929eeaea8c3f98f82ad2",
+      "approvedAt": "2026-12-14T15:02:01.995Z"
+    },
+    {
+      "id": "v9-a03",
+      "angle": "p-named",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "「メロンにゃんがいい！」みたいな指名買いは、無料版ではできません。\n無料版は対象の一覧から1個、有料版(買い切り1,980円)は商品名を指定できます。\n先に違いを見てみてね🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "b028913550323bb81002c7a254ffc489a7725f44244b3d9d88b6d07cd4ef2c3b",
+      "approvedAt": "2026-12-14T15:02:01.995Z"
+    },
+    {
+      "id": "v9-a04",
+      "angle": "p-freepick",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "無料版でできることを整理するね👀\n・対象の一覧から1個\n・商品は選べない\n・利用期限なし\n名前を指定したい人だけ、有料版(買い切り1,980円)です。\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "c718ea2a872bd5cffb2ae433f13f27c046146ca44cf3f0058d158dbaeaa132e8",
+      "approvedAt": "2026-12-14T15:02:01.995Z"
+    },
+    {
+      "id": "v9-a05",
+      "angle": "p-freepick",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "無料版の対象は、スイートオレンジ、あわあわコンビ、モメンドウフ、メロンにゃんなど9種類の一覧です。\n一覧の中から1個を探す形で、商品は選べません。\n一覧はこちらに載せてます👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "f0928467a1d4316daae3bf357494b6866557ac155677a7805577d5db921aa88d",
+      "approvedAt": "2026-12-14T15:02:01.995Z"
+    },
+    {
+      "id": "v9-a06",
+      "angle": "p-safari",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "アプリを入れたのにSafariに出てこない…そんなときは📱\nアドレスバー左の「ページ設定」→「機能拡張を管理」→ Userscripts をオン。そのサイトでの許可も忘れずに。\nつまずきやすいところは、約2分の動画にまとめました👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "35e63a951abd285efae553f8f2d9e53076e0c4f2269f9141a3f2c8358f8cde16",
+      "approvedAt": "2026-12-14T15:02:01.995Z"
+    },
+    {
+      "id": "v9-a07",
+      "angle": "p-safari",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "Safariの設定で止まってる人へ🥹\n「機能拡張を管理」でUserscriptsをオン → サイトでの使用を許可 → ページを開き直す。\niPhoneの画面で入れ方を約2分にまとめたよ👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "ec4e12f076a308d84ab0c7b555f9f41cbe7c30f323e721934bd8a9a239e98f41",
+      "approvedAt": "2026-12-14T15:02:01.995Z"
+    },
+    {
+      "id": "v9-a08",
+      "angle": "p-queuepay",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "順番待ちは、ツールでは飛ばせません🙅\n順番待ちや購入制限、CAPTCHAが出たら、ツールはそこで止まります。支払いも、最後は自分で確定します。\n購入支援ツールの無料版はこちら👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "2e8769383ae0df9c604e5ba94243b402c1fe7d00002475d21bc6f336b3884693",
+      "approvedAt": "2026-12-14T15:02:01.995Z"
+    },
+    {
+      "id": "v9-a09",
+      "angle": "p-queuepay",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "「順番待ち」と「支払い」は別の話です🛒\n順番待ち: お店の仕組み。ツールで避けたりしません。\n支払い: 最後は自分で確定。ツールは決済しません。\n無料版の中身はこちら👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "15b7b2f5e8f0cb8417511d94c0121b81016151faaba808c165cc7edbe8578ad2",
+      "approvedAt": "2026-12-14T15:02:01.996Z"
+    },
+    {
+      "id": "v9-a10",
+      "angle": "p-queuepay",
+      "platforms": [
+        "threads",
+        "x"
+      ],
+      "text": "購入支援ツールは「買えること」を約束するものではありません。\n手伝うのは、販売開始に合わせた準備まで。順番待ちや支払いは、お店のルールのとおりです。\niPhoneで試せる無料版はこちら👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "acc306fe7c9c87e4d6282369b0e3db7783ef1ebb535404b8f34575cfb4ecf66d",
+      "approvedAt": "2026-12-14T15:02:01.996Z"
+    },
+    {
+      "id": "v9-v01",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "販売前のチェックリスト🛒\n・お店にログイン済みか\n・配送先は合ってるか\n・支払い方法は使えるか\n当日の画面で慌てないように、前日までに見ておくと安心だよ。",
+      "approvedHash": "1d1d2fdead2ca6bccae5f3a9831ffb63d54f4f5d14a7bfb6b71caa70456525bd",
+      "approvedAt": "2026-12-14T15:02:01.996Z"
+    },
+    {
+      "id": "v9-v02",
+      "angle": "v-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "決済画面でFace IDやパスワードの自動入力が動くか、前もって確認してる？📱\n当日に初めて気づくと、地味に焦るよね🥲",
+      "approvedHash": "ca4a2f521993c19b31f9fd6463e9091fa6a207a05dd3ba912e552c500f5cc3ad",
+      "approvedAt": "2026-12-14T15:02:01.996Z"
+    },
+    {
+      "id": "v9-v03",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "iPhoneの画面がすぐ暗くなる人は、設定の「画面表示と明るさ」→「自動ロック」を長めにしておくと安心✨\n販売ページを開いたまま待つときに、地味に効きます。",
+      "approvedHash": "c5a787346de13f5a6d392832c3416913b3b387861836e2fbd2ddff516c5b6cb9",
+      "approvedAt": "2026-12-14T15:02:01.996Z"
+    },
+    {
+      "id": "v9-v04",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "販売前に、時計がズレてないか見てみてね⏰\n「設定」→「一般」→「日付と時刻」→「自動設定」をオンにすると、ズレにくいよ。",
+      "approvedHash": "5a379dea77decada392162a3dfd38fbf009885ad330510a8b468343cf62757af",
+      "approvedAt": "2026-12-14T15:02:01.996Z"
+    },
+    {
+      "id": "v9-v05",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "Wi-Fiとモバイル回線、どっちが安定するか事前に試してる？📶\n自宅のWi-Fiが弱い場所なら、回線を切り替えるだけで変わることもあります。",
+      "approvedHash": "e7ca96b79b0af70eb3c5f999c093d172da57e10301796ca3f30104d23f150331",
+      "approvedAt": "2026-12-14T15:02:01.996Z"
+    },
+    {
+      "id": "v9-v06",
+      "angle": "v-safari",
+      "platforms": [
+        "threads"
+      ],
+      "text": "販売ページを開いたまま他のアプリに移ると、Safariが読み込み直しになることがあるよ📱\n待つときは、できるだけSafariを開いたままにしておくのがおすすめ。",
+      "approvedHash": "60f16261bd170941757848aa89d01db577f737c91e478b7e7f075db5ca7a869d",
+      "approvedAt": "2026-12-14T15:02:01.996Z"
+    },
+    {
+      "id": "v9-v07",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "バッテリーが少ないと、肝心なときに焦る🔋\n販売前に充電しておく、モバイルバッテリーを近くに置いておく。これだけでも気持ちが違うよ。",
+      "approvedHash": "3e79e82d988d7945dc17fcc13af9bf310477f27993e4924561f48647e833e972",
+      "approvedAt": "2026-12-14T15:02:01.996Z"
+    },
+    {
+      "id": "v9-v08",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "おやすみモードや集中モードをオンにしたまま、販売開始の通知を見逃してない？🌙\n通知を受け取りたいアプリは、設定で許可しておくと安心です。",
+      "approvedHash": "efc30f81ab69deb5f7ff1737572c8a101683949cd2492782c7de0cd7d43b4212",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v09",
+      "angle": "v-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "順番待ちの画面が出たときは、更新を連打しないのがコツ🙌\nページを開き直すと、並び直しになるお店もあります。画面の案内をよく読んでね。",
+      "approvedHash": "476b84f516ca0c86232f21e378ee87f5f26154f80351662f6b758a2bb8aff93b",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v10",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "販売前日にやっておくこと3つ✨\n① 充電する\n② ログインを確認する\n③ 配送先と支払い方法を見直す\nこれだけで、当日がだいぶ楽になるよ。",
+      "approvedHash": "e122621bc82de48c1b198c190e74fbed72fda6b1908dd7823c0a0022b0fdd342",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v11",
+      "angle": "v-safari",
+      "platforms": [
+        "threads"
+      ],
+      "text": "Safariの「機能拡張」って、どこで切り替えるの？🤔\nアドレスバー左の「ページ設定」→「機能拡張を管理」から、オン・オフが選べるよ📱",
+      "approvedHash": "bfa2081be9e904c2dcf0c96247085ed506c14a57783f9046afa8c0e49922720a",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v12",
+      "angle": "v-safari",
+      "platforms": [
+        "threads"
+      ],
+      "text": "Userscriptsは、App Storeで無料で入れられる拡張アプリです。\n入れたあとは、Safariの「機能拡張を管理」でオンにするのを忘れずに！",
+      "approvedHash": "89009986a009f1856b22252d9f5e15888c948bdbde17309319eb845c7e491cd8",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v13",
+      "angle": "v-safari",
+      "platforms": [
+        "threads"
+      ],
+      "text": "ZIPファイルをダウンロードしたら、iPhoneの「ファイル」アプリでタップすると展開されます📂\n展開したフォルダは、あとでUserscriptsに教えてあげる必要があるよ。",
+      "approvedHash": "96c05cc0b2eacb9ba75daedb4b5a90ded4f6825a182e7df070e8181375576ca6",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v14",
+      "angle": "v-safari",
+      "platforms": [
+        "threads"
+      ],
+      "text": "Userscriptsの設定で迷ったら📱\n「Change Userscripts Directory」で、展開したフォルダを選びます。\nフォルダを動かしたときは、選び直してね。",
+      "approvedHash": "9633ead5de5f688234aeedabc41f759473311edf3e6d24c1a866216678861983",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v15",
+      "angle": "v-safari",
+      "platforms": [
+        "threads"
+      ],
+      "text": "拡張がオンなのに動かないときは、まずページを開き直してみて🔄\nそれでもだめなら、「機能拡張を管理」で、そのサイトでの許可が出ているか確認してね。",
+      "approvedHash": "62a08920f174134e74e8feb2ab603bacd52a1af797d554f36e1799b48b967e5d",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v16",
+      "angle": "v-safari",
+      "platforms": [
+        "threads"
+      ],
+      "text": "Safariの拡張は、サイトごとに「許可」が必要です🔑\n「このWebサイトでの使用を許可」を選んでないと、オンにしても動かないことがあります。",
+      "approvedHash": "1fedb4b0d6704a0a962cf5a6ed95e809f20546599816b542dd1e1a7ea5a985a5",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v17",
+      "angle": "v-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "「順番待ち」の画面は、お店が混み合ったときに出る仕組みだよ🕒\n画面を閉じたり、何度も開き直したりすると、順番が変わるお店もあります。案内に従うのが基本です。",
+      "approvedHash": "cdf646416e6495e157dd121cc4d4476734fa59717527d4010d752be2db90d116",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v18",
+      "angle": "v-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "CAPTCHA(「私はロボットではありません」)が出たら、落ち着いて自分で操作しよう🙆\n連打すると、かえって時間がかかることがあります。",
+      "approvedHash": "319cd64c9254706acf928bf1e33a316e9b35aa68fb2ae87bc6ac74d2fb804e34",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v19",
+      "angle": "v-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "決済は最後に自分でぽちっと確定するもの💳\n画面の金額・個数・配送先を、確定前にもう一度だけ見る癖をつけると、間違いが減るよ。",
+      "approvedHash": "f9deadb4765f8a273018c260001872e70a5344c62d90402d12025fe4c317f65e",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v20",
+      "angle": "v-queue",
+      "platforms": [
+        "threads"
+      ],
+      "text": "カートに入れたあと、確認画面で個数が変わってないか見てる？👀\n最後にひと呼吸おいて、個数・商品名・送料を確認しようね。",
+      "approvedHash": "d09448a86bcca89fe8b56ce07d20a277a1dd8d14768b7353fa11ed00e9619858",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v21",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "販売時間を勘違いして、気づいたら終わってた…を防ぎたい🥲\nカレンダーかリマインダーに、販売開始の5分前で通知を入れておくと安心だよ。",
+      "approvedHash": "40b1f9401bc91bee53ba2f7d09879e0b3ff5a221bec2650f5a42e19e4687ff97",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v22",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "販売の案内は、お店のお知らせページで確認しよう📢\nSNSの情報は、時間がたつと変わることがあるよ。",
+      "approvedHash": "50efb4d362389a794fc7719ef6be461e95876c9cbefde0c7ef507b685fe08f6e",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v23",
+      "angle": "v-prep",
+      "platforms": [
+        "threads"
+      ],
+      "text": "iPhoneのストレージがいっぱいだと、ページが重くなることがあります📱\n販売前に、いらない写真やアプリを少し整理しておくと快適だよ。",
+      "approvedHash": "72a036d62ad6c1a3ab9ac7baa014a22c3599f2d10d633f43b926fe30afacd6fb",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v24",
+      "angle": "v-safari",
+      "platforms": [
+        "threads"
+      ],
+      "text": "アプリを入れたのにSafariに出てこない人〜！\nまずは「機能拡張を管理」でオンか確認。次に、サイトでの許可。それでもだめなら、Safariを閉じて開き直してみてね🔄",
+      "approvedHash": "0999c2fea8fff613e187ac03cdeb6798600dcdf2b3596ea595a6c6f572d90b44",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v25",
+      "angle": "v-safari",
+      "platforms": [
+        "threads"
+      ],
+      "text": "初めてのiPhone拡張は、むずかしそうに見えるよね🥹\nでも手順は、入れる → オンにする → 許可する、の3つだけ。ひとつずつやれば大丈夫！",
+      "approvedHash": "a807d4ea32748c8ffdffec18c80d0c67aee6e0954962e8a11215bb2823349e47",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
+    },
+    {
+      "id": "v9-v26",
+      "angle": "v-talk",
+      "platforms": [
+        "threads"
+      ],
+      "text": "メロジョイ好きさん、販売前の準備って人それぞれだよね🍰\n前日に充電、当日は回線チェック…みんなはどんな準備してる？📱",
+      "approvedHash": "2656d30ca9bfafdc14969843624b769bc416937378275a153bc5c449cd66ad88",
+      "approvedAt": "2026-12-14T15:02:01.997Z"
     }
   ],
   "engage": {
-    "enabled": true,
+    "enabled": false,
     "queries": [
       "メロジョイ"
     ],
