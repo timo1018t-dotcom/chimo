@@ -36,6 +36,8 @@ export interface Env {
   BUFFER_API_TOKEN?: string;
   /** Buffer の X チャンネルのID(service が twitter のもの)。 */
   BUFFER_CHANNEL_ID?: string;
+  /** "true" のときだけ、引用・返信(engage)を実投稿する(全体の live との二重の鍵)。それ以外は「planned」の記録だけ。 */
+  ENGAGE_LIVE?: string;
 }
 
 export interface Deps {
@@ -78,7 +80,29 @@ export interface PlatformPolicy {
   textMustNotMatch?: string[];
 }
 
+/** 引用・返信に使う文面。所有者が承認したものだけ使う(approvalHash は id を "engage:<id>" として計算)。 */
+export interface EngageText { id: string; kind: 'quote' | 'reply'; text: string; approvedHash?: string; approvedAt?: string }
+export interface EngageConfig {
+  enabled: boolean;
+  /** キーワード検索の語(例: メロジョイ)。 */
+  queries: string[];
+  searchType?: 'TOP' | 'RECENT';
+  maxPerDay: number;
+  minIntervalHours: number;
+  /** 日本時間の、実行してよい時間帯。 */
+  windows: Window[];
+  /** 同じ相手に、続けて引用・返信しない日数。 */
+  authorCooldownDays: number;
+  /** これより古い投稿には、引用・返信しない。 */
+  maxPostAgeHours: number;
+  skipAuthors: string[];
+  /** この正規表現に当たる投稿には、引用・返信しない(悲しい話題・転売の話題など)。 */
+  skipTextPatterns: string[];
+  texts: EngageText[];
+}
+
 export interface ProductConfig {
+  engage?: EngageConfig;
   id: string;
   name: string;
   /** 販売ページのURL。未定のうちは null(実投稿では、リンク付きの文面を出さない)。 */
