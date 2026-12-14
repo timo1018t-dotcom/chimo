@@ -1698,158 +1698,305 @@
       "死亡",
       "abuse"
     ],
-    "texts": [
-      {
-        "id": "q-queue",
-        "kind": "quote",
-        "topics": [
-          "順番待ち",
-          "待機",
-          "並び"
-        ],
-        "text": "順番待ちは連打しないで待つのが基本。開き直すと並び直しになる店もあるよ。",
-        "approvedHash": "27a67e68170e2f9883a36d8e0813b8e771fe52dc422db5ef41e79ca8768376ac"
-      },
-      {
-        "id": "q-oversold",
-        "kind": "quote",
-        "topics": [
-          "売り切れ",
-          "完売",
-          "買えなかった",
-          "買えない"
-        ],
-        "text": "売り切れた日は、何が遅かったかだけ振り返ると次に効く。準備のどこが重いかが見えるよ。",
-        "approvedHash": "79b49d5871c1460f10b72398fc3bc54a0e893110a5363fc1f2df855c636051cb"
-      },
-      {
-        "id": "q-prep",
-        "kind": "quote",
-        "topics": [
-          "準備",
-          "前日",
-          "配送先",
-          "ログイン"
-        ],
-        "text": "前日に8割終わらせるのがコツ。配送先と支払い方法を先に確認しておくと、当日が楽になるよ。",
-        "approvedHash": "482840995c2ee8e8a94210ebea7d6024ac6bd43bf326b33d60ed5f80cbae2fa1"
-      },
-      {
-        "id": "q-pay",
-        "kind": "quote",
-        "topics": [
-          "決済",
-          "支払い",
-          "カード"
-        ],
-        "text": "決済前は、個数と送料をもう一回。慌てた直後がいちばんミスしやすいよ。",
-        "approvedHash": "91291d5a5571502bdcfed8084918817218bc8cb1d3f2aef4f5f6865c6378de92"
-      },
-      {
-        "id": "q-refresh",
-        "kind": "quote",
-        "topics": [
-          "更新",
-          "リロード",
-          "連打"
-        ],
-        "text": "更新連打より、手順を決めて動くほうが落ち着けるよ。",
-        "approvedHash": "f73e1710a7934704193f34734fee9b7efa2d3dbd06b8b2c4463098e8e75655d5"
-      },
-      {
-        "id": "q-safari",
-        "kind": "quote",
-        "topics": [
-          "Safari",
-          "サファリ",
-          "iPhone",
-          "アイフォン"
-        ],
-        "text": "iPhoneのSafariは、タブを1枚に絞ると軽く動くよ。",
-        "approvedHash": "63a4665dd12f8232efd9c82a0f59eeba962fc5a754076134179290317e350e7c"
-      },
-      {
-        "id": "q-captcha",
-        "kind": "quote",
-        "topics": [
-          "CAPTCHA",
-          "キャプチャ",
-          "ロボット"
-        ],
-        "text": "CAPTCHAは焦らず自分で。連打すると余計に時間がかかるよ。",
-        "approvedHash": "52920c373e62841562720a518f904d3aa673f20c9f68f34bbfa400a9f17bc398"
-      },
-      {
-        "id": "q-time",
-        "kind": "quote",
-        "topics": [
-          "12時",
-          "開始",
-          "販売時間"
-        ],
-        "text": "開始の5分前にリマインダーを入れておくと、気づいたら終わってた、を防げるよ。",
-        "approvedHash": "b87cf7b7654299342e19ae24e406b167f0207d2c77954881c8ae5c715f224386"
-      },
-      {
-        "id": "r-queue",
-        "kind": "reply",
-        "topics": [
-          "順番待ち",
-          "待機",
-          "並び"
-        ],
-        "text": "順番待ちは、画面を閉じず更新もしないで待つのが基本です。開き直すと並び直しになる店もあります。",
-        "approvedHash": "a1dbe125c25c59a5c8dffd7d82fc99348d514dd78436b9ae55817231d365f703"
-      },
-      {
-        "id": "r-pay",
-        "kind": "reply",
-        "topics": [
-          "決済",
-          "支払い",
-          "カード",
-          "配送先"
-        ],
-        "text": "配送先と支払い方法は、前日までに確認しておくと当日が楽ですよ。決済前は個数と送料をもう一度見てください。",
-        "approvedHash": "0963ed5c6d2c06bb80de1d8a74a1e5b14e9f8bdaf0642a129f826e58fdf2d228"
-      },
-      {
-        "id": "r-install",
-        "kind": "reply",
-        "topics": [
-          "Userscripts",
-          "入れ方",
-          "導入",
-          "拡張"
-        ],
-        "text": "Userscriptsは、App Storeの無料アプリです。入れたあと、Safariの「機能拡張を管理」でオンにして、サイトでの許可も忘れずに。",
-        "approvedHash": "3c37892fa5ed23d1c4e0bd248a2169ff2c46544a871aa3e7ba15d7b8433ee3e4"
-      },
-      {
-        "id": "r-notwork",
-        "kind": "reply",
-        "topics": [
-          "動かない",
-          "出てこない",
-          "反応しない"
-        ],
-        "text": "拡張がオンなのに動かないときは、まずページを開き直してみてください。サイトでの許可が出ているかも確認を。",
-        "approvedHash": "a5eb263c7080883626412f115b0e8d61bfc307b56ac0df1e9d6580d6a724f3c8"
-      },
-      {
-        "id": "r-captcha",
-        "kind": "reply",
-        "topics": [
-          "CAPTCHA",
-          "キャプチャ",
-          "ロボット"
-        ],
-        "text": "CAPTCHAは、落ち着いて自分で操作すれば大丈夫です。連打すると、かえって時間がかかることがあります。",
-        "approvedHash": "6e9b3dc8d4581271776878097dde2f3c50dcee8c717c9a2fb8a371e37447fd3a"
-      }
-    ],
     "maxQuotePerDay": 2,
-    "maxReplyPerDay": 3
+    "maxReplyPerDay": 3,
+    "library": {
+      "tips": [
+        {
+          "id": "t-q1",
+          "topics": [
+            "queue"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "refresh"
+          ],
+          "keys": [
+            "並び直"
+          ],
+          "quote": "開き直すと並び直しになる店もあるから、そのまま待つのが基本だよ。",
+          "reply": "開き直すと並び直しになる店もあるので、そのまま待つのが基本です。",
+          "approvedHash": "152a9b2254878e7893300464295a23988ec3028ee06026bc05ed02ebc1cda395"
+        },
+        {
+          "id": "t-s1",
+          "topics": [
+            "soldout"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "time",
+            "wifi"
+          ],
+          "keys": [
+            "振り返"
+          ],
+          "quote": "何が遅かったかだけ振り返ると次に効くよ。回線、ログイン、配送先の入力のどこで時間を使ったかを見るのがコツ。",
+          "reply": "何が遅かったかだけ振り返ると、次に生かせますよ。回線、ログイン、配送先の入力のどこで時間を使ったかを見てみてください。",
+          "approvedHash": "07a38e849b89cb48c153d606834fc14630e0b150d323beb6704a440ab3d1c439"
+        },
+        {
+          "id": "t-s2",
+          "topics": [
+            "soldout"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "refresh"
+          ],
+          "keys": [
+            "深追い",
+            "次の販売"
+          ],
+          "quote": "売り切れ表示のあとに更新を連打するより、次の販売の準備に回したほうが気持ちも楽だよ。",
+          "reply": "売り切れ表示のあとは、更新を連打するより次の販売の準備に回したほうが、気持ちも楽ですよ。",
+          "approvedHash": "5ab57d539aec07b9d0929fbbc483e5bfecc6838f9d354c28e4d575f041b7d4f4"
+        },
+        {
+          "id": "t-p1",
+          "topics": [
+            "payment"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "time",
+            "iphone",
+            "refresh"
+          ],
+          "keys": [
+            "個数",
+            "送料"
+          ],
+          "quote": "確定する前に、個数と送料をもう一回見るのがおすすめ。慌てた直後がいちばんミスしやすいから。",
+          "reply": "確定する前に、個数と送料をもう一度見るのがおすすめです。慌てた直後がいちばんミスしやすいので。",
+          "approvedHash": "2bd4eea51886343b706ac730692ef3ba556db3c03746b2c125ae93d9de0d1d31"
+        },
+        {
+          "id": "t-p2",
+          "topics": [
+            "payment"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "time",
+            "iphone",
+            "wifi"
+          ],
+          "keys": [
+            "前日"
+          ],
+          "quote": "配送先と支払い方法は、前日までに登録して使えるか確認しておくと、決済画面で止まりにくいよ。",
+          "reply": "配送先と支払い方法は、前日までに登録して使えるか確認しておくと、決済画面で止まりにくいです。",
+          "approvedHash": "6736d0ac9048db35ff4dc02b226d9a32c2866fadc5916c829e0ffce48915224b"
+        },
+        {
+          "id": "t-r1",
+          "topics": [
+            "queue",
+            "soldout"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "refresh",
+            "time"
+          ],
+          "keys": [
+            "合図"
+          ],
+          "quote": "開始の合図を待ってから1回で開くほうが、焦らず動けるよ。",
+          "reply": "開始の合図を待ってから1回で開くほうが、落ち着いて動けますよ。",
+          "approvedHash": "d14a8f8ceafea3445e062e74f2822049e2d8beee30d6a413a8cf2563ccb2310a"
+        },
+        {
+          "id": "t-c1",
+          "topics": [
+            "captcha"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "refresh",
+            "time"
+          ],
+          "keys": [
+            "落ち着"
+          ],
+          "quote": "連打せず、落ち着いて自分で操作したほうが、結果的に早いよ。",
+          "reply": "連打せず落ち着いて自分で操作したほうが、結果的に早いです。",
+          "approvedHash": "795291600fa81d2ec79a02cc1651a6c1a9caa12213aa86b4d5c8fdf00f0115bc"
+        },
+        {
+          "id": "t-t1",
+          "topics": [
+            "queue",
+            "soldout",
+            "payment",
+            "captcha"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "tab"
+          ],
+          "keys": [
+            "1枚",
+            "絞"
+          ],
+          "quote": "販売ページはタブ1枚に絞ると、動きが軽くなるよ。",
+          "reply": "販売ページはタブ1枚に絞ると、動きが軽くなります。",
+          "approvedHash": "6a3f3ae1a40720145a937ad7a7c2af201d3e57dbe19a910f8bbf7cdd2dcb14e0"
+        },
+        {
+          "id": "t-b1",
+          "topics": [
+            "queue",
+            "soldout",
+            "payment",
+            "captcha"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "battery"
+          ],
+          "keys": [
+            "80"
+          ],
+          "quote": "電池は80%以上にして待つと安心。開始前に切れると痛いから。",
+          "reply": "電池は80%以上にして待つと安心です。開始前に切れると痛いので。",
+          "approvedHash": "e5b22bbc46887ec562cd722c508fcd751d226884e1ba36035c5c9bfce1cb40d0"
+        },
+        {
+          "id": "t-w1",
+          "topics": [
+            "queue",
+            "soldout",
+            "payment",
+            "captcha"
+          ],
+          "kinds": [
+            "quote",
+            "reply"
+          ],
+          "markers": [
+            "wifi"
+          ],
+          "keys": [
+            "どっちが安定",
+            "切り替"
+          ],
+          "quote": "Wi-Fiとモバイル回線のどっちが安定するか、前もって試しておくと安心だよ。",
+          "reply": "Wi-Fiとモバイル回線のどちらが安定するか、前もって試しておくと安心です。",
+          "approvedHash": "01a2c3a779a295ba7254b9e3aeec45be42fbbe8715a61da6a5290006dc5c98a0"
+        },
+        {
+          "id": "t-i1",
+          "topics": [
+            "install"
+          ],
+          "kinds": [
+            "reply"
+          ],
+          "markers": [
+            "iphone"
+          ],
+          "standalone": true,
+          "keys": [
+            "App Store",
+            "機能拡張を管理"
+          ],
+          "reply": "Userscriptsは、App Storeの無料アプリです。入れたあと、Safariの「機能拡張を管理」でオンにして、そのサイトでの許可も忘れずに。",
+          "approvedHash": "a52f6bf2dd3e692ea1fdd378b4007767efb830f24c5fccba5dba9e0f8bc79048"
+        },
+        {
+          "id": "t-n1",
+          "topics": [
+            "notwork"
+          ],
+          "kinds": [
+            "reply"
+          ],
+          "markers": [
+            "iphone"
+          ],
+          "standalone": true,
+          "keys": [
+            "開き直",
+            "許可"
+          ],
+          "reply": "拡張がオンなのに動かないときは、まずページを開き直してみてください。サイトでの許可が出ているかも確認を。",
+          "approvedHash": "d9283271a42996449891b6495abe963c28bddaa39a7818cfb74283c30e7adf58"
+        }
+      ],
+      "acks": [
+        {
+          "id": "a-refresh",
+          "marker": "refresh",
+          "quote": "更新を何度も押す状況、焦るよね。",
+          "reply": "更新を何度も押す状況は、焦りますよね。",
+          "approvedHash": "d6a2fa444624f33d3c220006bfd0918232abb01a284be1d84c516e9163a2dad8"
+        },
+        {
+          "id": "a-wifi",
+          "marker": "wifi",
+          "quote": "回線が不安なときって、落ち着かないよね。",
+          "reply": "回線が不安なときは、落ち着かないですよね。",
+          "approvedHash": "804edbf574de6ec0a7716e128a7533814785b0c04fbea8aca50a33f1d4b451c5"
+        },
+        {
+          "id": "a-tab",
+          "marker": "tab",
+          "quote": "タブが増えると、どれが販売ページか迷うよね。",
+          "reply": "タブが増えると、どれが販売ページか迷いますよね。",
+          "approvedHash": "2abd6f843e37e13080351def2a82a9163737812e642547b81c0be8b79a8c100c"
+        },
+        {
+          "id": "a-battery",
+          "marker": "battery",
+          "quote": "電池の残りが気になると、集中できないよね。",
+          "reply": "電池の残りが気になると、集中できないですよね。",
+          "approvedHash": "55983a9ff632cc6ae2729ea563439de0211de233c21d4f984b3200bcc8c5459d"
+        },
+        {
+          "id": "a-time",
+          "marker": "time",
+          "quote": "開始前後は、バタつくよね。",
+          "reply": "開始前後は、慌ただしいですよね。",
+          "approvedHash": "8131cf29fad894805f8154ceb9511d4473ef6e6baaf9911b0246ef1523a3782b"
+        },
+        {
+          "id": "a-iphone",
+          "marker": "iphone",
+          "quote": "iPhoneだと、設定まわりが少しわかりにくいよね。",
+          "reply": "iPhoneだと、設定まわりが少しわかりにくいですよね。",
+          "approvedHash": "24f10eb77cb0980a8e10fb89a18541aedb39fde3ab8a215111a7e23b874bca68"
+        }
+      ]
+    }
   },
   "strictLink": true
 }

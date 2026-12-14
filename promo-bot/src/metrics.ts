@@ -195,3 +195,21 @@ export async function probeMetrics(env: Env, deps: Deps): Promise<Record<string,
   }
   return out;
 }
+
+export const EXPECTED_THREADS_USERNAME = 'mewmewcaat';
+/** 読み取り専用: 現行トークンで /me?fields=id,username を呼び、期待するアカウントと一致するかだけを返す(値そのものは返さない)。 */
+export async function whoami(env: Env, deps: Deps): Promise<Record<string, unknown>> {
+  const token = await getSetting(env.DB, 'threads_token');
+  if (!token) return { read_only: true, checked: false, reason: 'no_token' };
+  let res: Response;
+  try { res = await deps.fetch(`${THREADS_BASE}/me?fields=id,username&access_token=${encodeURIComponent(token)}`, { method: 'GET', signal: AbortSignal.timeout(10_000) }); } catch { return { read_only: true, checked: false, reason: 'network' }; }
+  const body: any = await res.json().catch(() => null);
+  if (!res.ok || body?.error) return { read_only: true, checked: false, reason: 'api_error', http: res.status, code: body?.error?.code ?? null };
+  const storedId = env.THREADS_USER_ID ?? (await getSetting(env.DB, 'threads_user_id'));
+  return {
+    read_only: true, checked: true,
+    expected_username: EXPECTED_THREADS_USERNAME,
+    username_matches_expected: String(body?.username ?? '').toLowerCase() === EXPECTED_THREADS_USERNAME,
+    id_matches_stored_user_id: storedId ? String(body?.id) === String(storedId) : null,
+  };
+}

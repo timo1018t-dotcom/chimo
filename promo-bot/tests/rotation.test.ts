@@ -4,7 +4,7 @@ import { planDay } from '../src/planner.ts';
 import { hasLink, pickPost, textSimilarity } from '../src/bank.ts';
 import { computeWeights, engagementRate, weekKey, weeklyReview, angleWeights, MIN_TOTAL_POSTS } from '../src/metrics.ts';
 import { reconcileBuffer } from '../src/reconcile.ts';
-import { probeMetrics } from '../src/metrics.ts';
+import { probeMetrics, whoami } from '../src/metrics.ts';
 import { getHistory, setSetting, getSetting } from '../src/store.ts';
 import { GOOD, baseEnv, makeDeps, makeFetch, makeProduct, noNetwork } from './helpers.ts';
 
@@ -186,5 +186,23 @@ describe('読み取り専用の実API確認(probe)', () => {
     expect(f.calls.every((c) => c.method === 'GET' || c.url.includes('buffer'))).toBe(true);
     expect(f.calls.some((c) => c.body.includes('CreatePost'))).toBe(false);
     expect(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM settings').get().n).toBe(before);
+  });
+});
+
+describe('whoami(現行トークンが期待のアカウントか。値は返さない)', () => {
+  it('一致/不一致の真偽だけを返す。トークン・ID・ユーザー名は返さない。GET のみ', async () => {
+    const mk = async (username: string) => {
+      const env = baseEnv({ THREADS_USER_ID: '999' } as any);
+      await setSetting(env.DB, 'threads_token', 'THREADS-SECRET-0123456789', '2026-12-01T00:00:00Z');
+      const f = makeFetch(() => ({ body: { id: '999', username } }));
+      return { r: (await whoami(env, makeDeps(f.fetch))) as any, f };
+    };
+    const ok = await mk('MewMewCaat');
+    expect(ok.r).toMatchObject({ checked: true, username_matches_expected: true, id_matches_stored_user_id: true });
+    const ng = await mk('someoneelse');
+    expect(ng.r.username_matches_expected).toBe(false);
+    for (const x of [ok, ng]) { const s = JSON.stringify(x.r); expect(s).not.toMatch(/THREADS-SECRET|999|someoneelse/); expect(x.f.calls.every((c) => c.method === 'GET')).toBe(true); }
+    const none = await whoami(baseEnv(), makeDeps(noNetwork.fetch));
+    expect(none).toMatchObject({ checked: false, reason: 'no_token' });
   });
 });

@@ -93,7 +93,8 @@ export interface PlatformPolicy {
 }
 
 /** 引用・返信に使う文面。所有者が承認したものだけ使う(approvalHash は id を "engage:<id>" として計算)。 */
-export interface EngageText { id: string; kind: 'quote' | 'reply'; /** 相手の投稿にこのどれかの語が含まれるときだけ使う(文脈に沿った補足)。 */ topics: string[]; text: string; approvedHash?: string; approvedAt?: string }
+/** 引用・返信の文章の部品(あいづち・補足)。事前に承認し、実行時に相手の文脈に合わせて組み立てる(src/engageCompose.ts)。 */
+export type { EngageLibrary, EngageTip, EngageAck } from './engageCompose.ts';
 export interface EngageConfig {
   enabled: boolean;
   /** キーワード検索の語(例: メロジョイ)。 */
@@ -113,7 +114,7 @@ export interface EngageConfig {
   skipAuthors: string[];
   /** この正規表現に当たる投稿には、引用・返信しない(悲しい話題・転売の話題など)。 */
   skipTextPatterns: string[];
-  texts: EngageText[];
+  library: import('./engageCompose.ts').EngageLibrary;
 }
 
 export interface ProductConfig {
