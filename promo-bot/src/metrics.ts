@@ -55,11 +55,17 @@ export function computeWeights(rows: MetricRow[]): { weights?: Record<string, nu
   return { weights, reason: 'ok', perAngle };
 }
 
-async function collectThreads(env: Env, product: ProductConfig, token: string, now: Date, deps: Deps): Promise<{ saved: number; unavailable?: string }> {
+/** その投稿だけの問題(消えた・読めない投稿)か。Graph API の「対象が存在しない/読み込めない」= HTTP 400 + code 100。認証の失効(190・102)、権限(10・403)、制限(429・4・17・32・613)、サーバー側(5xx)は、全体の問題なので含めない。 */
+export function isPerPostInsightsError(status: number, body: any): boolean {
+  const code = body?.error?.code;
+  return status === 400 && code === 100;
+}
+
+async function collectThreads(env: Env, product: ProductConfig, token: string, now: Date, deps: Deps): Promise<{ saved: number; unavailable?: string; skipped?: number }> {
   const since = new Date(now.getTime() - METRICS_WINDOW_DAYS * 86400_000).toISOString();
   const settled = new Date(now.getTime() - SETTLE_HOURS * 3600_000).toISOString(); // 出したばかりの投稿は、まだ数字が育っていない
   const rows = (await env.DB.prepare("SELECT remote_id, bank_id FROM post_log WHERE platform = 'threads' AND mode = 'live' AND status = 'posted' AND remote_id IS NOT NULL AND created_at >= ? AND created_at <= ? ORDER BY id DESC LIMIT ?").bind(since, settled, MAX_THREADS_FETCH).all<{ remote_id: string; bank_id: string }>()).results ?? [];
-  let saved = 0;
+  let saved = 0; let skipped = 0;
   for (const r of rows) {
     const post = product.bank.find((b) => b.id === r.bank_id);
     if (!post) continue;
@@ -67,15 +73,16 @@ async function collectThreads(env: Env, product: ProductConfig, token: string, n
     try {
       const res = await deps.fetch(`${THREADS_BASE}/${r.remote_id}/insights?metric=views,likes,replies,reposts,quotes&access_token=${encodeURIComponent(token)}`, { method: 'GET', signal: AbortSignal.timeout(10_000) });
       body = await res.json().catch(() => null);
-      if (!res.ok || body?.error) return { saved, unavailable: `threads_insights_http_${res.status}: ${String(body?.error?.message ?? 'unknown').slice(0, 160)}` };
-    } catch (e) { return { saved, unavailable: `threads_insights_network: ${String((e as Error)?.message ?? e).slice(0, 100)}` }; }
+      if (isPerPostInsightsError(res.status, body)) { skipped++; await logEvent(env.DB, 'info', 'insights_post_skipped', `bank=${r.bank_id} http=${res.status} code=${body?.error?.code ?? ''} subcode=${body?.error?.error_subcode ?? ''}`, now.toISOString()); continue; } // その投稿だけ記録して、次へ
+      if (!res.ok || body?.error) return { saved, skipped, unavailable: `threads_insights_http_${res.status}: ${String(body?.error?.message ?? 'unknown').slice(0, 160)}` };
+    } catch (e) { return { saved, skipped, unavailable: `threads_insights_network: ${String((e as Error)?.message ?? e).slice(0, 100)}` }; }
     const m: Record<string, number> = {};
     for (const d of body?.data ?? []) { const v = d?.values?.[0]?.value ?? d?.total_value?.value; if (typeof v === 'number') m[String(d.name)] = v; }
     await env.DB.prepare("INSERT INTO post_metrics (fetched_at, platform, remote_id, bank_id, angle, views, likes, replies, reposts, quotes, clicks, source) VALUES (?, 'threads', ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'threads_insights') ON CONFLICT (platform, remote_id, source) DO UPDATE SET fetched_at = excluded.fetched_at, views = excluded.views, likes = excluded.likes, replies = excluded.replies, reposts = excluded.reposts, quotes = excluded.quotes")
       .bind(now.toISOString(), r.remote_id, r.bank_id, post.angle, m.views ?? null, m.likes ?? null, m.replies ?? null, m.reposts ?? null, m.quotes ?? null).run();
     saved++;
   }
-  return { saved };
+  return { saved, skipped };
 }
 
 async function collectBuffer(env: Env, product: ProductConfig, now: Date, deps: Deps): Promise<{ saved: number; unavailable?: string }> {
@@ -119,7 +126,7 @@ export async function weeklyReview(env: Env, now: Date, deps: Deps, products: Pr
       const rows = (await env.DB.prepare('SELECT angle, views, likes, replies, reposts, quotes, clicks FROM post_metrics WHERE platform = ? AND fetched_at >= ?').bind(platform, since).all<MetricRow>()).results ?? [];
       const w = computeWeights(rows);
       if (w.weights) await setSetting(env.DB, `angle_weights:${platform}`, JSON.stringify(w.weights), nowIso); else await deleteSetting(env.DB, `angle_weights:${platform}`);
-      summary[platform] = { collected: res.saved, unavailable: res.unavailable ?? null, weights: w.weights ?? 'equal', reason: w.reason, perAngle: w.perAngle };
+      summary[platform] = { collected: res.saved, skipped_posts: (res as { skipped?: number }).skipped ?? 0, unavailable: res.unavailable ?? null, weights: w.weights ?? 'equal', reason: w.reason, perAngle: w.perAngle };
     }
   }
   await setSetting(env.DB, 'metrics_summary', JSON.stringify(summary), nowIso);
@@ -177,7 +184,7 @@ export async function probeMetrics(env: Env, deps: Deps): Promise<Record<string,
     // 検索の失敗の切り分け(読み取りのみ・返すのはHTTPとエラー番号だけ): 呼び出しの形を変えても同じか。付与されている権限の一覧を返す窓口があるか。
     const variant = async (name: string, qs: string) => { try { const r = await deps.fetch(`${THREADS_BASE}/keyword_search?${qs}&access_token=${enc}`, { method: 'GET', signal: AbortSignal.timeout(10_000) }); const b: any = await r.json().catch(() => null); (cap.keyword_search_variants ??= {} as Record<string, unknown>); (cap.keyword_search_variants as Record<string, unknown>)[name] = { http: r.status, code: b?.error?.code ?? null, subcode: b?.error?.error_subcode ?? null, type: b?.error?.type ?? null, n: Array.isArray(b?.data) ? b.data.length : null }; } catch { /* 無視 */ } };
     await variant('top_id', 'q=' + encodeURIComponent('メロジョイ') + '&search_type=TOP&fields=id');
-    await variant('engage_form', 'q=' + encodeURIComponent('メロジョイ') + '&search_type=TOP&search_mode=KEYWORD&media_type=TEXT&fields=id,username,text');
+    await variant('production_form', 'q=' + encodeURIComponent('メロジョイ') + '&search_type=TOP&search_mode=KEYWORD&media_type=TEXT&fields=id,text,media_type,permalink,timestamp,username,is_reply,is_quote_post&limit=25'); // 本番(searchThreads)と同じ形
     await variant('english', 'q=test&fields=id');
     await probe('me_permissions', `${THREADS_BASE}/me/permissions?access_token=${enc}`);
     if (me.body?.id) await probe('publishing_limit', `${THREADS_BASE}/${me.body.id}/threads_publishing_limit?fields=quota_usage,config&access_token=${enc}`);
