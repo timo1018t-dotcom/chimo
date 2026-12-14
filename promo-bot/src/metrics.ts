@@ -164,7 +164,16 @@ export async function probeMetrics(env: Env, deps: Deps): Promise<Record<string,
     const probe = async (name: string, url: string) => { try { const r = await deps.fetch(url, { method: 'GET', signal: AbortSignal.timeout(10_000) }); const b: any = await r.json().catch(() => null); cap[name] = r.status === 200 && !b?.error ? { ok: true, http: 200 } : { ok: false, http: r.status, code: b?.error?.code ?? null, message: String(b?.error?.message ?? '').split(token).join('***').slice(0, 160) }; } catch (e) { cap[name] = { ok: false, http: 0, message: 'network' }; } };
     const enc = encodeURIComponent(token);
     if (t) await probe('replies_read_on_own_post', `${THREADS_BASE}/${t.remote_id}/replies?fields=id&access_token=${enc}`);
-    await probe('keyword_search', `${THREADS_BASE}/keyword_search?q=${encodeURIComponent('メロジョイ')}&search_type=RECENT&fields=id&access_token=${enc}`);
+    // 検索: 他人の公開投稿が取れるか(件数と「自分以外の投稿の件数」だけ返す。本文・ユーザー名は返さない)
+    try {
+      const r = await deps.fetch(`${THREADS_BASE}/keyword_search?q=${encodeURIComponent('メロジョイ')}&search_type=RECENT&fields=id,username&limit=25&access_token=${enc}`, { method: 'GET', signal: AbortSignal.timeout(10_000) });
+      const b: any = await r.json().catch(() => null);
+      if (r.status === 200 && !b?.error) {
+        const own = String((await getSetting(env.DB, 'threads_username')) ?? EXPECTED_THREADS_USERNAME).toLowerCase();
+        const data: any[] = Array.isArray(b?.data) ? b.data : [];
+        cap.keyword_search = { ok: true, http: 200, total: data.length, others_posts: data.filter((x) => String(x?.username ?? '').toLowerCase() !== own).length };
+      } else cap.keyword_search = { ok: false, http: r.status, code: b?.error?.code ?? null, message: String(b?.error?.message ?? '').split(token).join('***').slice(0, 160) };
+    } catch { cap.keyword_search = { ok: false, http: 0, message: 'network' }; }
     if (me.body?.id) await probe('publishing_limit', `${THREADS_BASE}/${me.body.id}/threads_publishing_limit?fields=quota_usage,config&access_token=${enc}`);
     out.threads_capabilities = cap;
   }
