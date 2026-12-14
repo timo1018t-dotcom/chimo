@@ -59,7 +59,10 @@ export async function makeProduct(texts: { id?: string; angle?: string; platform
   return { id: 'test-product', name: 'テスト製品', link: 'https://note.com/example/n/n0000', price: '2,980円(税込)', allowedLinkHosts: ['note.com'], adLabel: '【PR】', cooldownDays: 14, platforms: { threads: pol, x: pol }, bank, ...over };
 }
 
-export const GOOD = (n: number) => `テスト用の安全な文面その${n}です。販売開始までのカウントダウンを表示します。\n※非公式ツールです。購入の成功は保証しません。\n{link}`;
+/** 文面ごとに、ほとんど重ならない仮名の列(類似の連投を避ける仕組みに、テスト用の文面が引っかからないようにする)。 */
+const NOISE_KANA = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん";
+export const noiseFor = (n: number): string => { const r = mulberry32(n * 7919 + 13); return Array.from({ length: 38 }, () => NOISE_KANA[Math.floor(r() * NOISE_KANA.length)]).join(""); };
+export const GOOD = (n: number) => `テスト用の安全な文面その${n}です。販売開始までのカウントダウンを表示します。${noiseFor(n)}\n※非公式ツールです。購入の成功は保証しません。\n{link}`;
 
 export function baseEnv(over: Partial<Env> = {}): Env & { DB: ReturnType<typeof makeDb> } {
   return { DB: makeDb(), DRY_RUN: 'true', PLATFORMS: 'threads', ...over } as any;

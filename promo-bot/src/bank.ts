@@ -69,6 +69,17 @@ export function isSeasonal(p: BankPost, platform: Platform): boolean {
   return !!p.availability?.[platform]?.until;
 }
 
+/** 文字の2文字組の重なり具合(0〜1)。URL・空白・記号を除いて比べる。 */
+export function textSimilarity(a: string, b: string): number {
+  const grams = (s: string) => { const t = s.replace(/https?:\/\/\S+/g, '').replace(/[\s\p{P}\p{S}]/gu, ''); const o = new Set<string>(); for (let i = 0; i < t.length - 1; i++) o.add(t.slice(i, i + 2)); return o; };
+  const A = grams(a), B = grams(b);
+  if (!A.size || !B.size) return 0;
+  let inter = 0; for (const x of A) if (B.has(x)) inter++;
+  return inter / (A.size + B.size - inter);
+}
+/** リンクつきの宣伝か(本文に URL か {link} がある)。 */
+export function hasLink(p: Pick<BankPost, 'text'>): boolean { return /\{link\}|https?:\/\//.test(p.text); }
+
 export interface HistoryEntry { bankId: string; lastAtMs: number; angle?: string }
 
 /**
@@ -78,7 +89,7 @@ export interface HistoryEntry { bankId: string; lastAtMs: number; angle?: string
  * - 直前と同じ切り口(angle)は、他に選べるなら避ける
  * - 残りは、乱数でゆらぎをつける
  */
-export function pickPost<T extends { post: BankPost }>(cands: T[], history: Map<string, HistoryEntry>, lastAngle: string | undefined, nowMs: number, cooldownDays: number, rng: () => number): T | null {
+export function pickPost<T extends { post: BankPost }>(cands: T[], history: Map<string, HistoryEntry>, lastAngle: string | undefined, nowMs: number, cooldownDays: number, rng: () => number, weights?: Record<string, number>): T | null {
   const coolMs = cooldownDays * 86400_000;
   let pool = cands.filter((c) => {
     const h = history.get(c.post.id);
@@ -89,5 +100,11 @@ export function pickPost<T extends { post: BankPost }>(cands: T[], history: Map<
   if (fresh.length) pool = fresh;
   const diff = pool.filter((c) => c.post.angle !== lastAngle);
   if (diff.length) pool = diff;
+  if (weights) {
+    // 切り口ごとの重み(週次の見直しで決まる)。重みがない切り口は 1。
+    const w = pool.map((c) => Math.max(0, weights[c.post.angle] ?? 1));
+    const total = w.reduce((s, x) => s + x, 0);
+    if (total > 0) { let r = rng() * total; for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r < 0) return pool[i]; } }
+  }
   return pool[Math.floor(rng() * pool.length) % pool.length];
 }

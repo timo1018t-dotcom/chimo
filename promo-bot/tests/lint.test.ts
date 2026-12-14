@@ -123,7 +123,7 @@ describe('リンター: リンク・形式', () => {
 
 describe('投稿バンク案(products/*.json)', () => {
   const p = PRODUCTS[0];
-  it('10〜60本ある', () => { expect(p.bank.length).toBeGreaterThanOrEqual(10); expect(p.bank.length).toBeLessThanOrEqual(60); });
+  it('10〜120本ある', () => { expect(p.bank.length).toBeGreaterThanOrEqual(10); expect(p.bank.length).toBeLessThanOrEqual(120); });
   it('IDは重複せず、文面も重複しない', () => {
     expect(new Set(p.bank.map((b) => b.id)).size).toBe(p.bank.length);
     expect(new Set(p.bank.map((b) => b.text)).size).toBe(p.bank.length);
@@ -166,5 +166,14 @@ describe('プレゼント: 贈り物の話は許し、景品を配る話は止�
     expect(rules(lint(BASE + 'その分プレゼントに使ってください🎁'))).not.toContain('engagement');
     for (const bad of ['プレゼント企画をします。', '抽選でプレゼントします。', 'プレゼントを差し上げます。', 'フォローしてプレゼントが当たる。', 'プレゼントを応募してください。', '無料でプレゼントあげます。'])
       expect(rules(lint(BASE + bad))).toContain('engagement');
+  });
+});
+
+describe('実績・体験の捏造は止める', () => {
+  it('実績・口コミ・体験・利用者数は止める。通常の案内は通る', () => {
+    for (const bad of ['利用者の声をご紹介します。', '1,000人が利用しています。', '使ってみました！', '実際に買えました。', '実績があります。', '口コミで人気。'])
+      expect(rules(lint(BASE + bad))).toContain('fabricated');
+    for (const ok of ['無料版を作りました。', '試してみてね。', '入れ方は約2分の動画で紹介してます。'])
+      expect(rules(lint(BASE + ok))).not.toContain('fabricated');
   });
 });

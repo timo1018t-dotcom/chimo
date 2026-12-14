@@ -8,11 +8,13 @@
 //  5. 同じ文面はクールダウン中は再投稿しない。尽きたら投稿しない(再投稿で埋めない)。
 //  6. 失敗しても再試行しない。停止して記録する。枠は DB の一意制約で1回だけ。
 import type { Deps, Env, Mode, Platform, ProductConfig, PlatformPolicy } from './types.ts';
-import { checkCandidate, isAvailableOn, isSeasonal, pickPost } from './bank.ts';
+import { checkCandidate, hasLink, isAvailableOn, isSeasonal, pickPost, textSimilarity } from './bank.ts';
 import { runEngage } from './engage.ts';
+import { angleWeights, weeklyReview } from './metrics.ts';
+import { reconcileBuffer } from './reconcile.ts';
 import { CATCHUP_MS, HARD_MAX_POSTS_PER_DAY, planDay, type Slot } from './planner.ts';
 import { PRODUCTS } from './products.ts';
-import { claimSlot, countOnDate, finishSlot, getHistory, getSetting, lastUsedAtMs, logEvent, setSetting, slotExists, type SlotRef } from './store.ts';
+import { bankIdsOnDate, recentTexts, claimSlot, countOnDate, finishSlot, getHistory, getSetting, lastUsedAtMs, logEvent, setSetting, slotExists, type SlotRef } from './store.ts';
 import { jstDateString } from './text.ts';
 import { fetchThreadsUserId, publishThreads, PlatformError, scrub } from './adapters/threads.ts';
 import { publishX } from './adapters/x.ts';
@@ -21,6 +23,12 @@ import { loadThreadsToken, type TokenState } from './threadsToken.ts';
 
 export type ActionKind = 'noop' | 'planned' | 'posted' | 'skipped' | 'failed';
 export interface TickAction { productId: string; platform: Platform; slotKey?: string; action: ActionKind; detail?: string; text?: string }
+
+/** 季節の文面(期間つき)を、1日に出してよい本数(日本時間・プラットフォームごと)。 */
+export const SEASONAL_MAX_PER_DAY = 1;
+/** 類似の連投を避ける: 直近 N 本の本文と、2文字組の重なりがこの値以上の文面は、選ばない。 */
+export const SIMILAR_LOOKBACK = 8;
+export const SIMILAR_THRESHOLD = 0.5;
 
 export const LIVE_CONFIRM_PHRASE = 'I_APPROVE_LIVE_POSTING';
 
@@ -69,6 +77,11 @@ export async function runTick(env: Env, opts: { now?: Date; deps?: Deps; product
   const dateStr = jstDateString(now);
   const out: TickAction[] = [];
 
+  // Buffer のタイムアウト(結果不明)の自動照合。停止中でも行う。失敗しても、通常の処理は続ける。
+  if (enabledPlatforms(env).includes('x')) {
+    try { await reconcileBuffer(env, now, deps); } catch (e) { await logEvent(env.DB, 'warn', 'reconcile_error', String((e as Error)?.message ?? e).slice(0, 300), now.toISOString()); }
+  }
+
   // Threads のトークンの取り込み・更新は、ドライランでも毎回行う(投稿ではなく保守。失敗は event_log に記録)。
   let tokenState: TokenState | undefined;
   if (enabledPlatforms(env).includes('threads') && !(await haltReason(env, 'threads'))) {
@@ -98,6 +111,11 @@ export async function runTick(env: Env, opts: { now?: Date; deps?: Deps; product
       }
     }
   }
+  // 週に1回、成果を集めて、訴求の配分を見直す(実投稿モードのときだけ。失敗しても、通常の処理には影響しない)。
+  if (globalMode === 'live') {
+    try { await weeklyReview(env, now, deps, products, tokenState?.status === 'ok' ? tokenState.token : undefined); } catch (e) { await logEvent(env.DB, 'warn', 'weekly_review_error', String((e as Error)?.message ?? e).slice(0, 300), now.toISOString()); }
+  }
+
   // 引用・返信(engage): Threads が有効で、止まっていないときだけ。失敗しても、通常の投稿には影響させない(engage だけが止まる)。
   if (enabledPlatforms(env).includes('threads')) {
     for (const product of products) {
@@ -137,14 +155,21 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
   // 配信できる日(availability)の外の文面は、選ばない。季節の文面は、期間内なら通年の文面より先に選ぶ。
   const today = jstDateString(now);
   let pool = product.bank.filter((b) => b.platforms.includes(platform) && isAvailableOn(b, platform, today)).map((post) => ({ post }));
+  // 1日の上限: 季節の文面は1本まで。リンクつきの宣伝は、設定の本数まで(超えたら、リンクなしの文面だけ)。
+  const todays = (await bankIdsOnDate(env.DB, platform, mode, dateStr)).map((id) => product.bank.find((b) => b.id === id)).filter((b): b is (typeof product.bank)[number] => !!b);
+  if (todays.filter((b) => isSeasonal(b, platform)).length >= SEASONAL_MAX_PER_DAY) pool = pool.filter((x) => !isSeasonal(x.post, platform));
+  if (policy.maxLinkPostsPerDay !== undefined && todays.filter((b) => hasLink(b)).length >= policy.maxLinkPostsPerDay) pool = pool.filter((x) => !hasLink(x.post));
+  const recent = await recentTexts(env.DB, platform, mode, SIMILAR_LOOKBACK);
+  const weights = await angleWeights(env.DB, platform);
   let picked: { post: (typeof product.bank)[number]; text: string; linkIsPlaceholder: boolean } | null = null;
   while (pool.length) {
     const coolDays = policy.cooldownDays ?? product.cooldownDays;
     const seasonal = pool.filter((x) => isSeasonal(x.post, platform));
-    const cand = (seasonal.length ? pickPost(seasonal, hist.map, lastAngle, now.getTime(), coolDays, deps.rng) : null)
-      ?? pickPost(pool, hist.map, lastAngle, now.getTime(), coolDays, deps.rng);
+    const cand = (seasonal.length ? pickPost(seasonal, hist.map, lastAngle, now.getTime(), coolDays, deps.rng, weights) : null)
+      ?? pickPost(pool, hist.map, lastAngle, now.getTime(), coolDays, deps.rng, weights);
     if (!cand) break;
     const c = await checkCandidate(cand.post, platform, product, { allowUnapproved, allowPlaceholderLink: mode === 'dry_run' });
+    if (c.ok && recent.some((t) => textSimilarity(t, c.text!) >= SIMILAR_THRESHOLD)) { reasons.similar = (reasons.similar ?? 0) + 1; pool = pool.filter((x) => x !== cand); continue; }
     if (c.ok) { picked = { post: cand.post, text: c.text!, linkIsPlaceholder: !!c.linkIsPlaceholder }; break; }
     reasons[c.reason!] = (reasons[c.reason!] ?? 0) + 1;
     pool = pool.filter((x) => x !== cand);
