@@ -7,7 +7,7 @@ export interface LintIssue { rule: string; message: string; match?: string }
 export interface LintResult { ok: boolean; issues: LintIssue[] }
 export interface LintContext {
   platform: Platform;
-  product: Pick<ProductConfig, 'allowedLinkHosts' | 'adLabel'> & { lintOff?: string[] };
+  product: Pick<ProductConfig, 'allowedLinkHosts' | 'adLabel'> & { lintOff?: string[]; link?: string | null; strictLink?: boolean };
   /** true: 雛形({link} などを含む)の検査。false: 投稿直前の、置き換え済みの文面の検査。 */
   template: boolean;
 }
@@ -107,6 +107,7 @@ export function lintPost(text: string, ctx: LintContext): LintResult {
   for (const u of urls) {
     let host = '';
     try { host = new URL(u).hostname.toLowerCase(); } catch { add('link_invalid', 'URL を解釈できない', u); continue; }
+    if (ctx.product.strictLink && ctx.product.link && u.replace(/[)）。、.,!！]+$/, '') !== ctx.product.link) add('link_not_unified', '導線の統一: リンクは無料note(product.link)だけ', u);
     if (!u.startsWith('https://')) add('link_https', 'https の URL だけ使う', u);
     if (SHORTENERS.some((s) => host === s || host.endsWith('.' + s))) add('link_shortener', '短縮URL は使わない', u);
     else if (!ctx.product.allowedLinkHosts.some((h) => host === h || host.endsWith('.' + h))) add('link_host', '許可していないドメインの URL', u);

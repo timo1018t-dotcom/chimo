@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { lintPost } from '../src/lint.ts';
 import { xWeightedLength } from '../src/text.ts';
 import { PRODUCTS } from '../src/products.ts';
-import { approvalHash, renderPost } from '../src/bank.ts';
+import { approvalHash, isAvailableOn, renderPost } from '../src/bank.ts';
 
 const product = { allowedLinkHosts: ['note.com'], adLabel: null as string | null };
 const lint = (body: string, opts: { platform?: 'threads' | 'x'; template?: boolean; p?: { allowedLinkHosts: string[]; adLabel: string | null; lintOff?: string[] } } = {}) =>
@@ -189,5 +189,30 @@ describe('有料版の訴求: 発行の目安を明示・直前でも間に合�
     for (const bad of ['直前でも間に合うよ。', '当日でも間に合います。', '買ったらすぐ使えるよ。', '購入後すぐ使えます。', '即日発行です。'])
       expect(rules(lint(BASE + bad))).toContain('last_minute');
     expect(rules(lint(BASE + '直前だと間に合わないことがあります。'))).not.toContain('last_minute');
+  });
+});
+
+describe('導線の統一: リンクは無料noteだけ', () => {
+  const FREE = 'https://note.com/famous_turkey257/n/ne2d21c943c9d';
+  const strict = { allowedLinkHosts: ['note.com'], adLabel: null as string | null, link: FREE, strictLink: true };
+  it('strictLink では、product.link 以外のURLは止める(販売noteへの直リンクも)', () => {
+    expect(rules(lint(BASE + FREE, { p: strict }))).not.toContain('link_not_unified');
+    expect(rules(lint(BASE + 'https://note.com/famous_turkey257/n/nd6cfcf910207', { p: strict }))).toContain('link_not_unified');
+    expect(rules(lint(BASE + 'https://note.com/other/n/n1', { p: strict }))).toContain('link_not_unified');
+  });
+  it('本番の商品: 配信できる全候補(disabled でないもの)は、リンクなし、または無料note1つだけ。{link} は無料noteになる。disabled は選ばれない', async () => {
+    const p = PRODUCTS[0];
+    expect(p.link).toBe(FREE);
+    expect(p.strictLink).toBe(true);
+    const live = p.bank.filter((b) => !b.disabled);
+    expect(live.length).toBeGreaterThan(40);
+    for (const b of live) {
+      const r = renderPost(b, p, { allowPlaceholderLink: false })!;
+      const urls = r.text.match(/https?:\/\/\S+/g) ?? [];
+      expect(urls.every((u) => u === FREE), b.id).toBe(true);
+      expect(urls.length, b.id).toBeLessThanOrEqual(1);
+    }
+    expect(p.bank.filter((b) => b.disabled).every((b) => !isAvailableOn(b, 'threads', '2026-12-20') && !isAvailableOn(b, 'x', '2026-12-20'))).toBe(true);
+    expect(p.bank.filter((b) => b.disabled).length).toBeGreaterThan(0);
   });
 });

@@ -58,6 +58,7 @@ export async function checkCandidate(p: BankPost, platform: Platform, product: P
 
 /** この日(JST)に、このプラットフォームで配信できる文面か。 */
 export function isAvailableOn(p: BankPost, platform: Platform, jstDate: string): boolean {
+  if (p.disabled) return false;
   const a = p.availability?.[platform];
   if (!a) return true;
   if (a.from && jstDate < a.from) return false;
