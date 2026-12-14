@@ -1,6 +1,6 @@
 // テスト用: D1 互換の薄い入れ物(Node 標準の SQLite)と、偽の fetch。実際の migrations の SQL をそのまま流す。
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import type { BankPost, D1Database, D1PreparedStatement, Deps, Env, ProductConfig } from '../src/types.ts';
@@ -22,7 +22,7 @@ class Stmt implements D1PreparedStatement {
 
 export function makeDb(): D1Database & { raw: any } {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(join(here, '..', 'migrations', '0001_init.sql'), 'utf8'));
+  for (const f of readdirSync(join(here, '..', 'migrations')).filter((n) => n.endsWith('.sql')).sort()) db.exec(readFileSync(join(here, '..', 'migrations', f), 'utf8'));
   return { prepare: (q: string) => new Stmt(db, q), raw: db };
 }
 

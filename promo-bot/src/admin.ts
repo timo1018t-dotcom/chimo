@@ -10,6 +10,8 @@ import type { Deps, Env, Platform } from './types.ts';
 import { defaultDeps, enabledPlatforms, haltReason, haltPlatform, hasDirectXCreds, LIVE_CONFIRM_PHRASE, modeOf, runTick, xBackend } from './engine.ts';
 import { PRODUCTS } from './products.ts';
 import { checkCandidate, isApproved } from './bank.ts';
+import { engageHalt, isEngageApproved } from './engage.ts';
+import { lintPost } from './lint.ts';
 import { deleteSetting, getSetting, logEvent, setSetting } from './store.ts';
 import { planDay } from './planner.ts';
 import { jstDateString, sha256Hex } from './text.ts';
@@ -72,6 +74,19 @@ export async function handleRequest(req: Request, env: Env, deps: Deps = default
     return json(out);
   }
 
+  // 引用・返信(engage)の状態と、停止・再開。通常の投稿とは別に止められる。
+  if (req.method === 'GET' && path === '/engage') {
+    const out: unknown[] = [];
+    for (const p of PRODUCTS) {
+      const cfg = p.engage;
+      const texts = cfg ? await Promise.all(cfg.texts.map(async (t) => ({ id: t.id, kind: t.kind, approved: await isEngageApproved(t), lint_ok: lintPost(t.text, { platform: 'threads', product: p, template: false }).ok }))) : [];
+      const recent = await env.DB.prepare('SELECT created_at, mode, kind, target_id, target_author, text_id, status, detail FROM engage_log WHERE product_id = ? ORDER BY id DESC LIMIT 15').bind(p.id).all();
+      out.push({ product: p.id, enabled: !!cfg?.enabled, live_switch: env.ENGAGE_LIVE === 'true', halted: await engageHalt(env), search_pause_until: await getSetting(env.DB, 'engage_search_pause_until'), config: cfg ? { queries: cfg.queries, maxPerDay: cfg.maxPerDay, minIntervalHours: cfg.minIntervalHours, windows: cfg.windows } : null, texts, recent: recent.results });
+    }
+    return json(out);
+  }
+  if (req.method === 'POST' && path === '/engage/halt') { await setSetting(env.DB, 'halt:engage', `${nowIso} 手動停止`, nowIso); await logEvent(env.DB, 'warn', 'engage_halted', '手動停止', nowIso); return json({ ok: true, halted: 'engage' }); }
+  if (req.method === 'POST' && path === '/engage/resume') { await deleteSetting(env.DB, 'halt:engage'); await deleteSetting(env.DB, 'engage_search_pause_until'); await logEvent(env.DB, 'info', 'resumed', 'engage', nowIso); return json({ ok: true, resumed: 'engage' }); }
   if (req.method === 'POST' && path === '/halt') {
     const b = await body();
     const pl = platformOf(b.platform ?? '*');

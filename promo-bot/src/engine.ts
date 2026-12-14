@@ -9,6 +9,7 @@
 //  6. 失敗しても再試行しない。停止して記録する。枠は DB の一意制約で1回だけ。
 import type { Deps, Env, Mode, Platform, ProductConfig, PlatformPolicy } from './types.ts';
 import { checkCandidate, isAvailableOn, isSeasonal, pickPost } from './bank.ts';
+import { runEngage } from './engage.ts';
 import { CATCHUP_MS, HARD_MAX_POSTS_PER_DAY, planDay, type Slot } from './planner.ts';
 import { PRODUCTS } from './products.ts';
 import { claimSlot, countOnDate, finishSlot, getHistory, getSetting, lastUsedAtMs, logEvent, setSetting, slotExists, type SlotRef } from './store.ts';
@@ -95,6 +96,16 @@ export async function runTick(env: Env, opts: { now?: Date; deps?: Deps; product
         out.push(await handleSlot(env, now, deps, product, platform, policy, slot, ref, tokenState));
         break; // 1回の起動で、1プラットフォームにつき1投稿まで
       }
+    }
+  }
+  // 引用・返信(engage): Threads が有効で、止まっていないときだけ。失敗しても、通常の投稿には影響させない(engage だけが止まる)。
+  if (enabledPlatforms(env).includes('threads')) {
+    for (const product of products) {
+      if (!product.engage?.enabled) continue;
+      try {
+        const r = await runEngage(env, now, deps, product, globalMode, tokenState?.status === 'ok' ? tokenState.token : undefined);
+        if (r && r.action !== 'noop') out.push({ productId: product.id, platform: 'threads', slotKey: `engage:${r.targetId}`, action: r.action as ActionKind, detail: `${r.kind} ${r.detail ?? ''}`.trim(), text: r.text });
+      } catch (e) { await logEvent(env.DB, 'error', 'engage_error', String((e as Error)?.message ?? e).slice(0, 300), now.toISOString()); }
     }
   }
   return out;

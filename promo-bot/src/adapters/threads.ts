@@ -36,14 +36,33 @@ export function validTopicTag(t: string | undefined): t is string {
   return !!t && [...t].length >= 1 && [...t].length <= 50 && !/[.&]/.test(t);
 }
 
-export async function publishThreads(a: { token: string; userId: string; text: string; topicTag?: string; onTagRejected?: (msg: string) => void }, deps: Deps): Promise<string> {
+export interface ThreadsSearchHit { id: string; text?: string; media_type?: string; permalink?: string; timestamp?: string; username?: string; is_reply?: boolean; is_quote_post?: boolean }
+
+/** キーワード検索(要: threads_keyword_search の承認)。未承認だと、自分の投稿だけが返る。 */
+export async function searchThreads(a: { token: string; q: string; searchType: 'TOP' | 'RECENT' }, deps: Deps): Promise<ThreadsSearchHit[]> {
+  const fields = 'id,text,media_type,permalink,timestamp,username,is_reply,is_quote_post';
+  const url = `${THREADS_BASE}/keyword_search?q=${encodeURIComponent(a.q)}&search_type=${a.searchType}&search_mode=KEYWORD&media_type=TEXT&fields=${fields}&limit=25&access_token=${encodeURIComponent(a.token)}`;
+  const body = await graph(deps, url, { method: 'GET' }, a.token);
+  return Array.isArray(body.data) ? (body.data as ThreadsSearchHit[]) : [];
+}
+
+export async function fetchThreadsUsername(token: string, deps: Deps): Promise<string> {
+  const body = await graph(deps, `${THREADS_BASE}/me?fields=username&access_token=${encodeURIComponent(token)}`, { method: 'GET' }, token);
+  if (!body.username) throw new Error('threads_me_no_username');
+  return String(body.username);
+}
+
+export async function publishThreads(a: { token: string; userId: string; text: string; topicTag?: string; replyToId?: string; quotePostId?: string; onTagRejected?: (msg: string) => void }, deps: Deps): Promise<string> {
   const form = (o: Record<string, string>) => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() });
   const url = `${THREADS_BASE}/${a.userId}/threads`;
-  const base = { media_type: 'TEXT', text: a.text, access_token: a.token };
+  const base: Record<string, string> = { media_type: 'TEXT', text: a.text, access_token: a.token };
+  if (a.replyToId) base.reply_to_id = a.replyToId;
+  if (a.quotePostId) base.quote_post_id = a.quotePostId;
+  const tagOk = !a.replyToId && !a.quotePostId && validTopicTag(a.topicTag); // 引用・返信にはトピックタグを付けない
   let c: Record<string, any>;
-  if (validTopicTag(a.topicTag)) {
+  if (tagOk) {
     try {
-      c = await graph(deps, url, form({ ...base, topic_tag: a.topicTag }), a.token);
+      c = await graph(deps, url, form({ ...base, topic_tag: a.topicTag! }), a.token);
     } catch (e) {
       // タグが原因で、コンテナの作成が断られたときだけ、タグなしで1回つくり直す。コンテナの作成は、まだ公開ではない(何も投稿されていない)ので、二重投稿にならない。
       if (!(e instanceof PlatformError) || !/^threads_http_4\d\d:/.test(e.message)) throw e;

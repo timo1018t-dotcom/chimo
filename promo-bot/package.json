@@ -10,6 +10,7 @@
     "lint:bank": "node scripts/lint-bank.mjs",
     "review:doc": "node scripts/lint-bank.mjs --write-review docs/BANK_REVIEW.md",
     "approve": "node scripts/approve.mjs",
+    "approve:engage": "node scripts/approve-engage.mjs",
     "db:migrate:local": "wrangler d1 migrations apply promo-bot --local",
     "db:migrate:remote": "wrangler d1 migrations apply promo-bot --remote",
     "dev": "wrangler dev --local --test-scheduled",

@@ -736,5 +736,67 @@
       "approvedHash": "b1c48a195bb810feec992de1d0030ada4725ea1b56c3430291580a9e27b54dde",
       "approvedAt": "2026-12-12T16:16:54.378Z"
     }
-  ]
+  ],
+  "engage": {
+    "enabled": true,
+    "queries": [
+      "メロジョイ"
+    ],
+    "searchType": "TOP",
+    "maxPerDay": 5,
+    "minIntervalHours": 2,
+    "windows": [
+      {
+        "startHour": 9,
+        "endHour": 21
+      }
+    ],
+    "authorCooldownDays": 7,
+    "maxPostAgeHours": 72,
+    "skipAuthors": [],
+    "skipTextPatterns": [
+      "転売",
+      "詐欺",
+      "炎上",
+      "ぼったくり",
+      "最悪",
+      "訃報",
+      "事故",
+      "災害",
+      "死亡",
+      "abuse"
+    ],
+    "texts": [
+      {
+        "id": "q1",
+        "kind": "quote",
+        "text": "メロジョイの争奪戦、本当に大変ですよね…🥲\niPhoneで使える購入アシストの無料版を作りました！\n入れ方は約2分の動画で紹介してます👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+      },
+      {
+        "id": "q2",
+        "kind": "quote",
+        "text": "気持ち、すごくわかります😭\n私もメロジョイ用に、iPhoneの購入アシスト(無料版あり)を作りました。\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+      },
+      {
+        "id": "q3",
+        "kind": "quote",
+        "text": "次のメロジョイに向けて準備してる人も多そう🎄\n無料のiPhone用ツール、よかったら使ってみてください！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+      },
+      {
+        "id": "r1",
+        "kind": "reply",
+        "text": "わかります〜！メロジョイ用に、iPhoneで使える購入アシスト(無料版あり)を作りました🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+      },
+      {
+        "id": "r2",
+        "kind": "reply",
+        "text": "販売前のバタバタ、大変ですよね😭\n準備用のiPhoneツールを無料公開してます！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+      },
+      {
+        "id": "r3",
+        "kind": "reply",
+        "text": "次の販売に向けて、iPhoneで準備できるツールを作りました！\n無料版あります🎄\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d"
+      }
+    ]
+  }
 }
