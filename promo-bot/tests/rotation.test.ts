@@ -103,6 +103,38 @@ describe('成果の集計と週次の配分', () => {
     expect(await weeklyReview(env, new Date('2026-12-16T03:00:00Z'), makeDeps(f.fetch), [p], 'TOKEN-0123456789')).toBe(false);
     expect(f.calls.length).toBe(calls);
   });
+  it('週次の見直し: 投稿固有の400(消えた・読めない投稿)だけ記録して次へ進む。認証失効・権限・429・5xx・ネットワークは、そこで止める', async () => {
+    const mk = async () => {
+      const p = await makeProduct([{ id: 'a', angle: 'A', text: GOOD(1) }]); const env = baseEnv();
+      for (const [i, id] of ['R1', 'R2', 'R3'].entries()) env.DB.raw.prepare("INSERT INTO post_log (created_at, product_id, platform, bank_id, slot_key, mode, status, remote_id, text) VALUES (?, ?, 'threads', 'a', ?, 'live', 'posted', ?, 't')").run('2026-12-1' + i + 'T00:00:00Z', p.id, '2026-12-1' + i + '#0', id);
+      return { p, env };
+    };
+    const ok = { body: { data: [{ name: 'views', values: [{ value: 5 }] }, { name: 'likes', values: [{ value: 1 }] }] } };
+    // R2 だけが消えている: 他の2件は保存、R2は記録して継続
+    { const { p, env } = await mk();
+      const f = makeFetch((c) => c.url.includes('/R2/') ? { status: 400, body: { error: { message: "Unsupported get request. Object with ID 'R2' does not exist", code: 100, error_subcode: 33 } } } : ok);
+      await weeklyReview(env, new Date('2026-12-15T03:00:00Z'), makeDeps(f.fetch), [p], 'TOKEN-0123456789');
+      const sum = JSON.parse((await getSetting(env.DB, 'metrics_summary'))!);
+      expect(sum.threads).toMatchObject({ collected: 2, skipped_posts: 1, unavailable: null });
+      expect(f.calls.filter((c) => c.url.includes('/insights')).length).toBe(3);
+      expect(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM event_log WHERE kind = 'insights_post_skipped'").get().n).toBe(1);
+    }
+    // 全体の問題は、止める(以降の投稿には問い合わせない)
+    for (const [status, body] of [[400, { error: { code: 190, message: 'token expired' } }], [400, { error: { code: 102, message: 'session' } }], [401, { error: { code: 190, message: 'x' } }], [403, { error: { code: 10, message: 'perm' } }], [429, { error: { code: 4, message: 'rate' } }], [500, { error: { code: 2, message: 'server' } }]] as const) {
+      const { p, env } = await mk();
+      const f = makeFetch((c) => c.url.includes('/R3/') ? ok : { status, body }); // 新しい順: R3(正常) → R2(全体の問題)
+      await weeklyReview(env, new Date('2026-12-15T03:00:00Z'), makeDeps(f.fetch), [p], 'TOKEN-0123456789');
+      const sum = JSON.parse((await getSetting(env.DB, 'metrics_summary'))!);
+      expect(sum.threads.unavailable, String(status) + JSON.stringify(body)).toMatch(new RegExp('threads_insights_http_' + status));
+      expect(sum.threads.skipped_posts).toBe(0);
+      expect(sum.threads.collected).toBe(1); // R3 は保存済み。R2 で止まり、R1 には問い合わせない
+      expect(f.calls.filter((c) => c.url.includes('/insights')).length).toBe(2);
+    }
+    // ネットワークエラーも止める
+    { const { p, env } = await mk(); const f = makeFetch(() => { throw new Error('boom'); });
+      await weeklyReview(env, new Date('2026-12-15T03:00:00Z'), makeDeps(f.fetch), [p], 'TOKEN-0123456789');
+      expect(JSON.parse((await getSetting(env.DB, 'metrics_summary'))!).threads.unavailable).toMatch(/threads_insights_network/); }
+  });
   it('週次の見直し: 測れた投稿が十分にあれば、重みを保存する', async () => {
     const p = await makeProduct([{ id: 'a', angle: 'A', text: GOOD(1) }]);
     const env = baseEnv();
