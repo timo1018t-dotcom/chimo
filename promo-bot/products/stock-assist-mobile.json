@@ -187,9 +187,9 @@
       "platforms": [
         "threads"
       ],
-      "text": "iPhoneで使えるメロジョイの購入ツール、{price}でnoteにて販売中です✨\n欲しい商品を登録しておくだけで、販売開始に合わせて動きます。\n{link}",
-      "approvedHash": "de7ded15ef142954f9193e55176ff532dfe01609a0fdefa461afe73a7e314dad",
-      "approvedAt": "2026-12-12T08:02:48.076Z"
+      "text": "iPhoneで使えるメロジョイの購入ツール、{price}でnoteにて販売中です✨\n欲しい商品を登録しておくだけで、販売開始に合わせて動きます。\nライセンス発行は申請後1〜2日が目安です。\n{link}",
+      "approvedHash": "bd18773c4457ed0055d234c494b285ae924cbfb5b849a4fd49ebfeca15a44be0",
+      "approvedAt": "2026-12-14T15:06:17.549Z"
     },
     {
       "id": "v4-d1",
@@ -384,14 +384,14 @@
       "platforms": [
         "x"
       ],
-      "text": "メロジョイの購入アシスト、無料で使えるって知ってた？👀\n商品や種類を細かく設定したい人には有料版もあります！\nまずは無料で試して、自分に合うか確認してみて〜！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
-      "approvedHash": "5a84e0f6098f8afa5677802d7ebddd40e7b0ecc4cb7ddea85ad221e21b0fe240",
-      "approvedAt": "2026-12-12T14:40:54.985Z",
+      "text": "メロジョイの購入アシスト、無料で使えるって知ってた？👀\n商品や種類を細かく設定したい人には有料版もあります！(ライセンス発行は申請後1〜2日が目安)\nまずは無料で試して、自分に合うか確認してみて〜！\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
       "availability": {
         "x": {
           "from": "2026-12-25"
         }
-      }
+      },
+      "approvedHash": "1cb82fb35eaf3bb877746a82dcec634d1ea393a647cbb0848deb104aa83556a2",
+      "approvedAt": "2026-12-14T15:05:35.556Z"
     },
     {
       "id": "v7-x01",
@@ -744,7 +744,7 @@
         "threads",
         "x"
       ],
-      "text": "サンタさんにメロンにゃんって書いてあったら、別の1個じゃ困るよね🎄\nメロジョイの購入支援ツール、無料版は対象から1個で商品は選べません。名前を指定したい方は買い切り1,980円。\niPhoneでの使い方はこちら👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "text": "サンタさんにメロンにゃんって書いてあったら、別の1個じゃ困るよね🎄\nメロジョイの購入支援ツール、無料版は対象から1個で商品は選べません。名前を指定したい方は買い切り1,980円(ライセンス発行は申請後1〜2日が目安)。\niPhoneでの使い方はこちら👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
       "availability": {
         "threads": {
           "from": "2026-12-15",
@@ -755,8 +755,8 @@
           "until": "2026-12-24"
         }
       },
-      "approvedHash": "062a98c01ab94f241366b7e43394a2201a89f61e9f9314f33a8e48425740906e",
-      "approvedAt": "2026-12-14T15:02:01.994Z"
+      "approvedHash": "1ec2b17ab84db09a2bc3fff846fc0a6f0860af2c7ab24ee7a72ba27a7bf36e65",
+      "approvedAt": "2026-12-14T15:05:35.558Z"
     },
     {
       "id": "v9-a02",
@@ -765,9 +765,9 @@
         "threads",
         "x"
       ],
-      "text": "欲しいのは「この子」なのに、別の子が来ても困る🥲\n無料版は、対象の一覧から1個を探す形で、商品の指定はできません。\n商品名を指定したい方は、有料版(買い切り1,980円)です。違いはこちら👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
-      "approvedHash": "662f4751d2139107ecfa759b90b2848d01305643f566929eeaea8c3f98f82ad2",
-      "approvedAt": "2026-12-14T15:02:01.995Z"
+      "text": "欲しいのは「この子」なのに、別の子が来ても困る🥲\n無料版は、対象の一覧から1個を探す形で、商品の指定はできません。\n商品名を指定したい方は、有料版(買い切り1,980円・ライセンス発行は申請後1〜2日が目安)です。違いはこちら👇\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "f3a5c61050d83315aa7f92c36da72e34ef31db379454b0d0c5889781ca13122b",
+      "approvedAt": "2026-12-14T15:05:35.558Z"
     },
     {
       "id": "v9-a03",
@@ -776,9 +776,9 @@
         "threads",
         "x"
       ],
-      "text": "「メロンにゃんがいい！」みたいな指名買いは、無料版ではできません。\n無料版は対象の一覧から1個、有料版(買い切り1,980円)は商品名を指定できます。\n先に違いを見てみてね🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
-      "approvedHash": "b028913550323bb81002c7a254ffc489a7725f44244b3d9d88b6d07cd4ef2c3b",
-      "approvedAt": "2026-12-14T15:02:01.995Z"
+      "text": "「メロンにゃんがいい！」みたいな指名買いは、無料版ではできません。\n無料版は対象の一覧から1個、有料版(買い切り1,980円)は商品名を指定できます。\nライセンス発行は申請後1〜2日が目安です。\n先に違いを見てみてね🙌\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "d75bc36cf9bf58db5decdd8ef82a2be918015b768f12a5991464e34b85d4b1e7",
+      "approvedAt": "2026-12-14T15:05:35.558Z"
     },
     {
       "id": "v9-a04",
@@ -787,9 +787,9 @@
         "threads",
         "x"
       ],
-      "text": "無料版でできることを整理するね👀\n・対象の一覧から1個\n・商品は選べない\n・利用期限なし\n名前を指定したい人だけ、有料版(買い切り1,980円)です。\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
-      "approvedHash": "c718ea2a872bd5cffb2ae433f13f27c046146ca44cf3f0058d158dbaeaa132e8",
-      "approvedAt": "2026-12-14T15:02:01.995Z"
+      "text": "無料版でできることを整理するね👀\n・対象の一覧から1個\n・商品は選べない\n・利用期限なし\n名前を指定したい人だけ、有料版(買い切り1,980円・ライセンス発行は申請後1〜2日が目安)です。\nhttps://note.com/famous_turkey257/n/ne2d21c943c9d",
+      "approvedHash": "018743df855598520a79172b7234f49de763870c362bbdbc027a2c52adb70b82",
+      "approvedAt": "2026-12-14T15:05:35.558Z"
     },
     {
       "id": "v9-a05",

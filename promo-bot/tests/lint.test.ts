@@ -177,3 +177,17 @@ describe('実績・体験の捏造は止める', () => {
       expect(rules(lint(BASE + ok))).not.toContain('fabricated');
   });
 });
+
+describe('有料版の訴求: 発行の目安を明示・直前でも間に合う表現は禁止', () => {
+  it('有料版に触れて発行の目安がなければ止める。あれば通る', () => {
+    expect(rules(lint(BASE + '有料版(買い切り1,980円)があります。'))).toContain('paid_eta');
+    expect(rules(lint(BASE + '名前を指定したい方は買い切り1,980円。'))).toContain('paid_eta');
+    expect(rules(lint(BASE + '有料版(買い切り1,980円・ライセンス発行は申請後1〜2日が目安)があります。'))).not.toContain('paid_eta');
+    expect(rules(lint(BASE + '無料版は対象から1個です。'))).not.toContain('paid_eta');
+  });
+  it('「直前でも間に合う」「すぐ使える」は止める。打ち消しは通る', () => {
+    for (const bad of ['直前でも間に合うよ。', '当日でも間に合います。', '買ったらすぐ使えるよ。', '購入後すぐ使えます。', '即日発行です。'])
+      expect(rules(lint(BASE + bad))).toContain('last_minute');
+    expect(rules(lint(BASE + '直前だと間に合わないことがあります。'))).not.toContain('last_minute');
+  });
+});
