@@ -174,6 +174,12 @@ export async function probeMetrics(env: Env, deps: Deps): Promise<Record<string,
         cap.keyword_search = { ok: true, http: 200, total: data.length, others_posts: data.filter((x) => String(x?.username ?? '').toLowerCase() !== own).length };
       } else cap.keyword_search = { ok: false, http: r.status, code: b?.error?.code ?? null, message: String(b?.error?.message ?? '').split(token).join('***').slice(0, 160) };
     } catch { cap.keyword_search = { ok: false, http: 0, message: 'network' }; }
+    // 検索の失敗の切り分け(読み取りのみ・返すのはHTTPとエラー番号だけ): 呼び出しの形を変えても同じか。付与されている権限の一覧を返す窓口があるか。
+    const variant = async (name: string, qs: string) => { try { const r = await deps.fetch(`${THREADS_BASE}/keyword_search?${qs}&access_token=${enc}`, { method: 'GET', signal: AbortSignal.timeout(10_000) }); const b: any = await r.json().catch(() => null); (cap.keyword_search_variants ??= {} as Record<string, unknown>); (cap.keyword_search_variants as Record<string, unknown>)[name] = { http: r.status, code: b?.error?.code ?? null, subcode: b?.error?.error_subcode ?? null, type: b?.error?.type ?? null, n: Array.isArray(b?.data) ? b.data.length : null }; } catch { /* 無視 */ } };
+    await variant('top_id', 'q=' + encodeURIComponent('メロジョイ') + '&search_type=TOP&fields=id');
+    await variant('engage_form', 'q=' + encodeURIComponent('メロジョイ') + '&search_type=TOP&search_mode=KEYWORD&media_type=TEXT&fields=id,username,text');
+    await variant('english', 'q=test&fields=id');
+    await probe('me_permissions', `${THREADS_BASE}/me/permissions?access_token=${enc}`);
     if (me.body?.id) await probe('publishing_limit', `${THREADS_BASE}/${me.body.id}/threads_publishing_limit?fields=quota_usage,config&access_token=${enc}`);
     out.threads_capabilities = cap;
   }
