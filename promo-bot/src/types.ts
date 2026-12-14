@@ -63,6 +63,8 @@ export interface BankPost {
   /** Threads のトピックタグ(この文面だけ。省略時は、プラットフォームの設定 topicTag)。承認の対象ではない。 */
   topicTag?: string;
   availability?: Partial<Record<Platform, { from?: string; until?: string }>>;
+  /** 配信から外す理由(空でない文字列なら、どの媒体でも選ばない)。文面は消さずに残す。 */
+  disabled?: string;
 }
 
 export interface Window { startHour: number; endHour: number }
@@ -111,6 +113,8 @@ export interface ProductConfig {
   link: string | null;
   price: string;
   allowedLinkHosts: string[];
+  /** true なら、投稿の中のURLは、すべて product.link と同じでなければならない(導線の統一)。 */
+  strictLink?: boolean;
   /** 投稿の先頭に付ける表示。広告であることを明示する。null で付けない。 */
   adLabel: string | null;
   /** 所有者が止めたリンターのルールID(例: "emphasis")。ここに書いたルールは検査しない。未指定は、全部検査する。 */

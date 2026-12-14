@@ -69,7 +69,7 @@ export async function handleRequest(req: Request, env: Env, deps: Deps = default
         const c = await checkCandidate(post, pl, p, { allowUnapproved: true, allowPlaceholderLink: true });
         per[pl] = c.ok ? 'lint_ok' : { reason: c.reason, issues: c.lint?.issues };
       }
-      out.push({ product: p.id, id: post.id, angle: post.angle, approved: await isApproved(post), availability: post.availability ?? null, platforms: per });
+      out.push({ product: p.id, id: post.id, angle: post.angle, approved: await isApproved(post), availability: post.availability ?? null, disabled: post.disabled ?? null, platforms: per });
     }
     return json(out);
   }
