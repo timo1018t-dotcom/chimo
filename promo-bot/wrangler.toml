@@ -10,7 +10,7 @@ preview_urls = false
 
 [triggers]
 # 15分ごとに起動。実際に投稿するかは「その日の投稿枠」の時刻と各種の上限で決まる(src/planner.ts)。
-crons = ["*/15 * * * *"]
+crons = ["*/15 * * * *", "*/2 * * * *"]
 
 [vars]
 # "false" のときだけ実投稿モード。さらに D1 の live_ack が必要(二重の鍵)。それ以外は常にドライラン。
@@ -22,7 +22,7 @@ DRYRUN_PLATFORMS = ""
 # X の投稿経路。"buffer" のとき Buffer 経由(docs/BUFFER_X.md)。未設定なら X の直接API。
 X_BACKEND = "buffer"
 # 引用・返信(engage)の実投稿の鍵。"true" にして、デプロイするまで、記録だけ(docs/ENGAGE.md)。承認ずみの文面・Meta の検索の承認も必要。
-# ENGAGE_LIVE = "true"
+ENGAGE_LIVE = "true"
 
 [[d1_databases]]
 binding = "DB"

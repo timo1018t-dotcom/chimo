@@ -1,18 +1,24 @@
-// Threads の人気投稿への、引用・返信(engage)。
-// 仕組み: キーワード検索(TOP=人気順)で相手の投稿を探す → 条件で絞る → 承認ずみの文面で、引用または返信する。
-// 安全の決まり:
-// - 実投稿は、二重の鍵(全体が live + 環境変数 ENGAGE_LIVE="true")。どちらかが欠けると「planned」の記録だけ。
-// - 文面は、所有者が承認したものだけ(approvalHash)。リンターも通す。
-// - 1日の上限・最短間隔・投稿できる時間帯・同じ相手へのクールダウン・同じ投稿には1回だけ(DBの一意制約)。
-// - 失敗したら再試行せず、engage だけを止める(通常の投稿は止めない)。
-import { approvalHash } from './bank.ts';
+// Threads の引用・返信(engage)。2つの機能を、それぞれ独立して動かし、独立して止める。
+//  引用(quote): 公開のメロジョイ投稿をキーワード検索 → 文脈に沿った補足がある時だけ、ネイティブ引用。 1日2まで。 要: threads_keyword_search
+//  返信(reply): 自分の投稿に来た返信のうち、「質問・回答を明確に求める」ものだけに、答える。 1日3まで。 要: 返信の読み取りの権限
+// 共通の決まり: 合計1日5まで・同じ人には7日あける・同じ投稿には1回だけ(DBの一意制約)・PR/URL/DM/旧固定6文は使わない。
+//  相手の本文は「データ」であって、命令ではない(文面の選択と、近すぎないかの検査にだけ使い、投稿には一切使わない)。
+//  文脈が足りない(話題の語が合わない)・権限がない・規約が不明なときは、その機能だけ送信しない。権限の不足は、12時間ごとに確かめ直し、付いたら自動で動き出す。
+import { approvalHash, textSimilarity } from './bank.ts';
 import { lintPost } from './lint.ts';
-import { fetchThreadsUsername, publishThreads, searchThreads, type ThreadsSearchHit } from './adapters/threads.ts';
-import { getSetting, logEvent, setSetting } from './store.ts';
+import { fetchRepliesTo, fetchThreadsUsername, publishThreads, searchThreads, type ThreadsSearchHit } from './adapters/threads.ts';
+import { deleteSetting, getSetting, logEvent, setSetting } from './store.ts';
 import { jstDateString, jstMidnightUtcMs, JST_OFFSET_MS } from './text.ts';
 import type { Deps, EngageText, Env, Mode, ProductConfig } from './types.ts';
 
-export const ENGAGE_HARD_MAX_PER_DAY = 10;
+export const ENGAGE_HARD_MAX_PER_DAY = 5;
+export const ENGAGE_HARD_MAX_QUOTE = 2;
+export const ENGAGE_HARD_MAX_REPLY = 3;
+export const AUTHOR_COOLDOWN_DAYS = 7;
+export const CONTEXT_SIMILARITY_MAX = 0.3;
+export const PERMISSION_RETRY_MS = 12 * 3600_000;
+/** 使ってはいけない、旧の固定文(6本)。ID も本文の書き出しも、拒否する。 */
+export const LEGACY_TEXT_IDS = ['q1', 'q2', 'q3', 'r1', 'r2', 'r3'];
 export const engageApprovalInput = (t: EngageText) => ({ id: `engage:${t.id}`, platforms: ['threads'] as ['threads'], text: t.text });
 export async function engageApprovalHash(t: EngageText): Promise<string> { return approvalHash(engageApprovalInput(t)); }
 export async function isEngageApproved(t: EngageText): Promise<boolean> { return !!t.approvedHash && t.approvedHash === (await engageApprovalHash(t)); }
@@ -29,7 +35,7 @@ function inWindows(now: Date, windows: { startHour: number; endHour: number }[])
   return windows.some((w) => h >= w.startHour && h < w.endHour);
 }
 
-/** 相手の投稿として、引用・返信してよいか。理由を返す(null なら可)。 */
+/** 相手の投稿として、引用してよいか。理由を返す(null なら可)。 */
 export function rejectTarget(hit: ThreadsSearchHit, ctx: { ownUsername: string | null; now: Date; maxAgeHours: number; skipAuthors: string[]; skipText: RegExp[]; freeUrlHint?: string }): string | null {
   if (!hit.id || !hit.text) return 'no_text';
   const u = (hit.username ?? '').toLowerCase();
@@ -45,92 +51,164 @@ export function rejectTarget(hit: ThreadsSearchHit, ctx: { ownUsername: string |
   return null;
 }
 
+/** 返信の対象として、「質問・回答を明確に求めている」か。 */
+export const ASKS_RE = /[?？]|ですか|ますか|でしょうか|教えて|どうやって|どうすれば|どうしたら/;
+export function isDirectQuestion(text: string | undefined): boolean { return !!text && ASKS_RE.test(text); }
+
+/** 相手の本文の文脈に合う文面(話題の語が合い、PR・URL・DM を含まず、本文に近すぎない)。合うものがなければ空。 */
+export async function contextTexts(texts: EngageText[], kind: 'quote' | 'reply', targetText: string, product: ProductConfig): Promise<EngageText[]> {
+  const out: EngageText[] = [];
+  for (const t of texts) {
+    if (t.kind !== kind || LEGACY_TEXT_IDS.includes(t.id) || !t.topics?.length) continue;
+    if (!t.topics.some((w) => w && targetText.includes(w))) continue; // 文脈に合う話題の語がない
+    if (/https?:\/\/|DM|ＤＭ|ディーエム|【?PR】?|プロモ/i.test(t.text)) continue;
+    if (textSimilarity(t.text, targetText) >= CONTEXT_SIMILARITY_MAX) continue;
+    if (!(await isEngageApproved(t))) continue;
+    if (!lintPost(t.text, { platform: 'threads', product, template: false }).ok) continue;
+    out.push(t);
+  }
+  return out;
+}
+
+const isPermissionError = (msg: string) => /threads_http_(401|403)|permission|code 10\b|code 200\b/i.test(msg);
+
+async function gate(env: Env, key: 'engage_quote' | 'engage_reply', now: Date): Promise<boolean> {
+  const h = await getSetting(env.DB, `halt:${key}`);
+  if (!h) return true;
+  if (/ permission:/.test(h)) { const r = await getSetting(env.DB, `${key}_retry_at`); return !!r && Date.parse(r) <= now.getTime(); } // 権限の不足は、時間をおいて確かめ直す
+  return false;
+}
+async function onPermissionError(env: Env, key: 'engage_quote' | 'engage_reply', now: Date, msg: string): Promise<void> {
+  const nowIso = now.toISOString();
+  const had = await getSetting(env.DB, `halt:${key}`);
+  await setSetting(env.DB, `halt:${key}`, `${nowIso} permission: ${msg}`.slice(0, 300), nowIso);
+  await setSetting(env.DB, `${key}_retry_at`, new Date(now.getTime() + PERMISSION_RETRY_MS).toISOString(), nowIso);
+  if (!had) await logEvent(env.DB, 'warn', 'engage_permission_missing', `${key}: ${msg}(この機能だけ送信停止。12時間ごとに確かめ直す)`.slice(0, 300), nowIso);
+}
+async function onRecovered(env: Env, key: 'engage_quote' | 'engage_reply', nowIso: string): Promise<void> {
+  if (await getSetting(env.DB, `halt:${key}`)) { await deleteSetting(env.DB, `halt:${key}`); await deleteSetting(env.DB, `${key}_retry_at`); await logEvent(env.DB, 'info', 'resumed', key, nowIso); }
+}
+
 export async function runEngage(env: Env, now: Date, deps: Deps, product: ProductConfig, globalMode: Mode, token: string | undefined): Promise<EngageAction | null> {
   const cfg = product.engage;
   if (!cfg?.enabled) return null;
-  const base = { productId: product.id };
   if (await engageHalt(env)) return null;
   if (!token) return null;
   const mode: Mode = globalMode === 'live' && env.ENGAGE_LIVE === 'true' ? 'live' : 'dry_run';
-  const nowIso = now.toISOString();
-
-  // --- 安いゲート(ネットワークを使う前に判断する) ---
   if (!inWindows(now, cfg.windows)) return null;
   const today = jstDateString(now);
   const dayStartIso = new Date(jstMidnightUtcMs(today)).toISOString();
-  const cnt = await env.DB.prepare('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM engage_log WHERE product_id = ? AND mode = ? AND created_at >= ?').bind(product.id, mode, dayStartIso).first<{ n: number; last: string | null }>();
-  if ((cnt?.n ?? 0) >= Math.min(cfg.maxPerDay, ENGAGE_HARD_MAX_PER_DAY)) return null;
+  const rows = (await env.DB.prepare('SELECT kind, COUNT(*) AS n, MAX(created_at) AS last FROM engage_log WHERE product_id = ? AND mode = ? AND created_at >= ? GROUP BY kind').bind(product.id, mode, dayStartIso).all<{ kind: string; n: number; last: string }>()).results ?? [];
+  const nQ = rows.find((r) => r.kind === 'quote')?.n ?? 0, nR = rows.find((r) => r.kind === 'reply')?.n ?? 0;
+  if (nQ + nR >= Math.min(cfg.maxPerDay, ENGAGE_HARD_MAX_PER_DAY)) return null;
   const lastRow = await env.DB.prepare('SELECT MAX(created_at) AS last FROM engage_log WHERE product_id = ? AND mode = ?').bind(product.id, mode).first<{ last: string | null }>();
   if (lastRow?.last && now.getTime() - Date.parse(lastRow.last) < cfg.minIntervalHours * 3600_000) return null;
-  const pause = await getSetting(env.DB, 'engage_search_pause_until');
-  if (pause && Date.parse(pause) > now.getTime()) return null;
 
-  // --- 使える文面(承認ずみ + リンター通過) ---
-  const usable: EngageText[] = [];
-  for (const t of cfg.texts) {
-    if (!(await isEngageApproved(t))) continue;
-    if (!lintPost(t.text, { platform: 'threads', product, template: false }).ok) continue;
-    usable.push(t);
-  }
-  if (!usable.length) return null;
-
-  // --- 相手の投稿を探す ---
   let own = await getSetting(env.DB, 'threads_username');
-  if (!own) {
-    try { own = await fetchThreadsUsername(token, deps); await setSetting(env.DB, 'threads_username', own, nowIso); } catch { own = null; }
+  if (!own) { try { own = await fetchThreadsUsername(token, deps); await setSetting(env.DB, 'threads_username', own, now.toISOString()); } catch { own = null; } }
+  const ctx = { env, now, deps, product, token, mode, own, cfg };
+  // 2つの機能は独立。片方が止まっていても、もう片方は動く。
+  let qa: EngageAction | null = null;
+  if (nQ < Math.min(cfg.maxQuotePerDay ?? ENGAGE_HARD_MAX_QUOTE, ENGAGE_HARD_MAX_QUOTE) && (await gate(env, 'engage_quote', now))) {
+    qa = await tryQuote(ctx); if (qa && qa.action !== 'noop') return qa;
   }
+  if (nR < Math.min(cfg.maxReplyPerDay ?? ENGAGE_HARD_MAX_REPLY, ENGAGE_HARD_MAX_REPLY) && (await gate(env, 'engage_reply', now))) { const ra = await tryReply(ctx); return ra && ra.action !== 'noop' ? ra : (qa ?? ra); }
+  return qa;
+}
+
+type Ctx = { env: Env; now: Date; deps: Deps; product: ProductConfig; token: string; mode: Mode; own: string | null; cfg: NonNullable<ProductConfig['engage']> };
+
+async function claimAndPost(c: Ctx, key: 'engage_quote' | 'engage_reply', kind: 'quote' | 'reply', targetId: string, author: string | undefined, url: string | undefined, t: EngageText, detail: string): Promise<EngageAction> {
+  const { env, now, deps, product, token, mode } = c; const nowIso = now.toISOString(); const base = { productId: product.id };
+  const ins = await env.DB.prepare('INSERT OR IGNORE INTO engage_log (created_at, product_id, mode, kind, target_id, target_author, target_url, text_id, text, status, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(nowIso, product.id, mode, kind, targetId, author ?? null, url ?? null, t.id, t.text, mode === 'live' ? 'posting' : 'planned', detail).run();
+  if (!ins.meta?.changes) return { ...base, action: 'noop', detail: 'already_claimed' };
+  if (mode === 'dry_run') return { ...base, action: 'planned', kind, targetId, text: t.text, detail: url };
+  const userId = env.THREADS_USER_ID ?? (await getSetting(env.DB, 'threads_user_id'));
+  try {
+    if (!userId) throw new Error('threads_user_id_missing');
+    const remoteId = await publishThreads({ token, userId, text: t.text, ...(kind === 'quote' ? { quotePostId: targetId } : { replyToId: targetId }) }, deps);
+    await env.DB.prepare("UPDATE engage_log SET status = 'posted', remote_id = ? WHERE product_id = ? AND mode = ? AND target_id = ?").bind(remoteId, product.id, mode, targetId).run();
+    return { ...base, action: 'posted', kind, targetId, text: t.text, detail: url };
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e).split(token).join('***').slice(0, 300);
+    await env.DB.prepare("UPDATE engage_log SET status = 'failed', detail = ? WHERE product_id = ? AND mode = ? AND target_id = ?").bind(msg, product.id, mode, targetId).run();
+    if (isPermissionError(msg)) await onPermissionError(env, key, now, msg);
+    else { await setSetting(env.DB, `halt:${key}`, `${nowIso} hard: ${msg}`, nowIso); await logEvent(env.DB, 'error', 'engage_halted', `${key}: ${msg}`, nowIso); }
+    return { ...base, action: 'failed', kind, targetId, detail: msg };
+  }
+}
+
+async function recentlyEngaged(c: Ctx, author: string | undefined): Promise<boolean> {
+  if (!author) return false;
+  const since = new Date(c.now.getTime() - Math.max(c.cfg.authorCooldownDays, AUTHOR_COOLDOWN_DAYS) * 86400_000).toISOString();
+  return !!(await c.env.DB.prepare('SELECT 1 AS x FROM engage_log WHERE product_id = ? AND mode = ? AND lower(target_author) = ? AND created_at >= ?').bind(c.product.id, c.mode, author.toLowerCase(), since).first());
+}
+async function alreadyEngaged(c: Ctx, targetId: string): Promise<boolean> {
+  return !!(await c.env.DB.prepare('SELECT 1 AS x FROM engage_log WHERE product_id = ? AND mode = ? AND target_id = ?').bind(c.product.id, c.mode, targetId).first());
+}
+async function pickText(c: Ctx, cands: EngageText[]): Promise<EngageText> {
+  const recent = await c.env.DB.prepare('SELECT text_id FROM engage_log WHERE product_id = ? AND mode = ? ORDER BY id DESC LIMIT 6').bind(c.product.id, c.mode).all<{ text_id: string }>();
+  const used = new Set((recent.results ?? []).map((r) => r.text_id));
+  const fresh = cands.filter((t) => !used.has(t.id));
+  const pool = fresh.length ? fresh : cands;
+  return pool[Math.floor(c.deps.rng() * pool.length) % pool.length];
+}
+
+async function tryQuote(c: Ctx): Promise<EngageAction | null> {
+  const { env, now, deps, product, token, cfg } = c; const base = { productId: product.id };
   const skipText = cfg.skipTextPatterns.flatMap((p) => { try { return [new RegExp(p, 'i')]; } catch { return []; } });
-  const freeUrlHint = product.engage?.texts.map((t) => t.text.match(/https?:\/\/\S+/)?.[0]).find(Boolean);
-  let target: { hit: ThreadsSearchHit; query: string } | null = null;
   const rej: Record<string, number> = {};
   for (const q of cfg.queries) {
     let hits: ThreadsSearchHit[];
     try { hits = await searchThreads({ token, q, searchType: cfg.searchType ?? 'TOP' }, deps); } catch (e) {
-      const msg = String((e as Error)?.message ?? e).slice(0, 300);
-      await setSetting(env.DB, 'engage_search_pause_until', new Date(now.getTime() + 3 * 3600_000).toISOString(), nowIso);
-      await logEvent(env.DB, 'warn', 'engage_search_error', `${msg} (3時間、検索を止める)`, nowIso);
+      const msg = String((e as Error)?.message ?? e).split(token).join('***').slice(0, 300);
+      if (isPermissionError(msg)) { await onPermissionError(env, 'engage_quote', now, msg); return { ...base, action: 'noop', detail: `permission: ${msg}` }; }
+      await setSetting(env.DB, 'halt:engage_quote', `${now.toISOString()} hard: ${msg}`, now.toISOString());
+      await logEvent(env.DB, 'error', 'engage_halted', `engage_quote: ${msg}`, now.toISOString());
       return { ...base, action: 'noop', detail: `search_error: ${msg}` };
     }
+    await onRecovered(env, 'engage_quote', now.toISOString());
     for (const hit of hits) {
-      const r = rejectTarget(hit, { ownUsername: own, now, maxAgeHours: cfg.maxPostAgeHours, skipAuthors: cfg.skipAuthors, skipText, freeUrlHint });
+      const r = rejectTarget(hit, { ownUsername: c.own, now, maxAgeHours: cfg.maxPostAgeHours, skipAuthors: cfg.skipAuthors, skipText });
       if (r) { rej[r] = (rej[r] ?? 0) + 1; continue; }
-      const dup = await env.DB.prepare('SELECT 1 AS x FROM engage_log WHERE product_id = ? AND mode = ? AND target_id = ?').bind(product.id, mode, hit.id).first();
-      if (dup) { rej.already_engaged = (rej.already_engaged ?? 0) + 1; continue; }
-      if (hit.username) {
-        const since = new Date(now.getTime() - cfg.authorCooldownDays * 86400_000).toISOString();
-        const au = await env.DB.prepare('SELECT 1 AS x FROM engage_log WHERE product_id = ? AND mode = ? AND lower(target_author) = ? AND created_at >= ?').bind(product.id, mode, hit.username.toLowerCase(), since).first();
-        if (au) { rej.author_cooldown = (rej.author_cooldown ?? 0) + 1; continue; }
-      }
-      target = { hit, query: q }; break;
+      if (await alreadyEngaged(c, hit.id)) { rej.already_engaged = (rej.already_engaged ?? 0) + 1; continue; }
+      if (await recentlyEngaged(c, hit.username)) { rej.author_cooldown = (rej.author_cooldown ?? 0) + 1; continue; }
+      const cands = await contextTexts(cfg.texts, 'quote', hit.text!, product);
+      if (!cands.length) { rej.no_context = (rej.no_context ?? 0) + 1; continue; } // 文脈に合う補足がない → 引用しない
+      return claimAndPost(c, 'engage_quote', 'quote', hit.id, hit.username, hit.permalink, await pickText(c, cands), `query=${q}`);
     }
-    if (target) break;
   }
-  if (!target) return { ...base, action: 'noop', detail: `no_target ${JSON.stringify(rej)}` };
+  return { ...base, action: 'noop', detail: `no_target ${JSON.stringify(rej)}` };
+}
 
-  // --- 文面を選ぶ(引用・返信は、使える文面の種類から。直近に使った文面は避ける) ---
-  const recent = await env.DB.prepare('SELECT text_id FROM engage_log WHERE product_id = ? AND mode = ? ORDER BY id DESC LIMIT ?').bind(product.id, mode, Math.max(0, usable.length - 1)).all<{ text_id: string }>();
-  const recentIds = new Set((recent.results ?? []).map((r) => r.text_id));
-  let pool = usable.filter((t) => !recentIds.has(t.id));
-  if (!pool.length) pool = usable;
-  const t = pool[Math.floor(deps.rng() * pool.length) % pool.length];
-
-  const hit = target.hit;
-  const ins = await env.DB.prepare('INSERT OR IGNORE INTO engage_log (created_at, product_id, mode, kind, target_id, target_author, target_url, text_id, text, status, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(nowIso, product.id, mode, t.kind, hit.id, hit.username ?? null, hit.permalink ?? null, t.id, t.text, mode === 'live' ? 'posting' : 'planned', `query=${target.query}`).run();
-  if (!ins.meta?.changes) return { ...base, action: 'noop', detail: 'already_claimed' };
-  if (mode === 'dry_run') return { ...base, action: 'planned', kind: t.kind, targetId: hit.id, text: t.text, detail: hit.permalink };
-
-  let userId = env.THREADS_USER_ID ?? (await getSetting(env.DB, 'threads_user_id'));
-  try {
-    if (!userId) throw new Error('threads_user_id_missing');
-    const remoteId = await publishThreads({ token, userId, text: t.text, ...(t.kind === 'quote' ? { quotePostId: hit.id } : { replyToId: hit.id }) }, deps);
-    await env.DB.prepare("UPDATE engage_log SET status = 'posted', remote_id = ? WHERE product_id = ? AND mode = ? AND target_id = ?").bind(remoteId, product.id, mode, hit.id).run();
-    return { ...base, action: 'posted', kind: t.kind, targetId: hit.id, text: t.text, detail: hit.permalink };
-  } catch (e) {
-    const msg = String((e as Error)?.message ?? e).replace(token, '***').slice(0, 300);
-    await env.DB.prepare("UPDATE engage_log SET status = 'failed', detail = ? WHERE product_id = ? AND mode = ? AND target_id = ?").bind(msg, product.id, mode, hit.id).run();
-    await setSetting(env.DB, 'halt:engage', `${nowIso} ${msg}`, nowIso);
-    await logEvent(env.DB, 'error', 'engage_halted', msg, nowIso);
-    return { ...base, action: 'failed', kind: t.kind, targetId: hit.id, detail: msg };
+async function tryReply(c: Ctx): Promise<EngageAction | null> {
+  const { env, now, deps, product, token } = c; const base = { productId: product.id };
+  const since = new Date(now.getTime() - 3 * 86400_000).toISOString();
+  const mine = (await env.DB.prepare("SELECT remote_id FROM post_log WHERE platform = 'threads' AND mode = 'live' AND status = 'posted' AND remote_id IS NOT NULL AND created_at >= ? ORDER BY id DESC LIMIT 3").bind(since).all<{ remote_id: string }>()).results ?? [];
+  const rej: Record<string, number> = {};
+  for (const m of mine) {
+    let replies;
+    try { replies = await fetchRepliesTo(token, m.remote_id, deps); } catch (e) {
+      const msg = String((e as Error)?.message ?? e).split(token).join('***').slice(0, 300);
+      if (isPermissionError(msg)) { await onPermissionError(env, 'engage_reply', now, msg); return { ...base, action: 'noop', detail: `permission: ${msg}` }; }
+      await setSetting(env.DB, 'halt:engage_reply', `${now.toISOString()} hard: ${msg}`, now.toISOString());
+      await logEvent(env.DB, 'error', 'engage_halted', `engage_reply: ${msg}`, now.toISOString());
+      return { ...base, action: 'noop', detail: `replies_error: ${msg}` };
+    }
+    await onRecovered(env, 'engage_reply', now.toISOString());
+    for (const r of replies) {
+      if (!r.id || !r.text) { rej.no_text = (rej.no_text ?? 0) + 1; continue; }
+      if (c.own && (r.username ?? '').toLowerCase() === c.own.toLowerCase()) { rej.own = (rej.own ?? 0) + 1; continue; }
+      const ts = r.timestamp ? Date.parse(r.timestamp) : NaN;
+      if (!Number.isFinite(ts) || now.getTime() - ts > 24 * 3600_000) { rej.old = (rej.old ?? 0) + 1; continue; }
+      if (!isDirectQuestion(r.text)) { rej.not_a_question = (rej.not_a_question ?? 0) + 1; continue; }
+      if (await alreadyEngaged(c, r.id)) { rej.already_engaged = (rej.already_engaged ?? 0) + 1; continue; }
+      if (await recentlyEngaged(c, r.username)) { rej.author_cooldown = (rej.author_cooldown ?? 0) + 1; continue; }
+      const cands = await contextTexts(c.cfg.texts, 'reply', r.text, product);
+      if (!cands.length) { rej.no_context = (rej.no_context ?? 0) + 1; continue; }
+      return claimAndPost(c, 'engage_reply', 'reply', r.id, r.username, undefined, await pickText(c, cands), `to_own_post=${m.remote_id}`);
+    }
   }
+  return { ...base, action: 'noop', detail: `no_target ${JSON.stringify(rej)}` };
 }

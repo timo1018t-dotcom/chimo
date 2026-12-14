@@ -126,3 +126,72 @@ export async function weeklyReview(env: Env, now: Date, deps: Deps, products: Pr
   await logEvent(env.DB, 'info', 'weekly_review', JSON.stringify(summary).slice(0, 900), nowIso);
   return true;
 }
+
+/** 読み取り専用: 直近の投稿済み1件ずつで、成果の数字が実際に取れるかを調べる(書き込み・設定変更・投稿はしない)。 */
+export async function probeMetrics(env: Env, deps: Deps): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = { read_only: true };
+  const last = async (platform: string) => env.DB.prepare("SELECT remote_id, bank_id, created_at FROM post_log WHERE platform = ? AND mode = 'live' AND status = 'posted' AND remote_id IS NOT NULL ORDER BY id DESC LIMIT 1").bind(platform).first<{ remote_id: string; bank_id: string; created_at: string }>();
+  // Threads
+  const t = await last('threads');
+  const token = await getSetting(env.DB, 'threads_token'); // 読むだけ(更新しない)
+  if (!t || !token) out.threads = { checked: false, reason: !t ? 'no_posted_row' : 'no_token' };
+  else {
+    const r: Record<string, unknown> = { checked: true, bank_id: t.bank_id, posted_at: t.created_at };
+    const call = async (url: string) => {
+      try {
+        const res = await deps.fetch(url, { method: 'GET', signal: AbortSignal.timeout(10_000) });
+        const body: any = await res.json().catch(() => null);
+        return { http: res.status, body };
+      } catch (e) { return { http: 0, body: { error: { message: String((e as Error)?.message ?? e).split(token).join('***').slice(0, 120) } } }; }
+    };
+    const own = await call(`${THREADS_BASE}/${t.remote_id}?fields=id,timestamp&access_token=${encodeURIComponent(token)}`);
+    r.own_post_readable = own.http === 200;
+    const ins = await call(`${THREADS_BASE}/${t.remote_id}/insights?metric=views,likes,replies,reposts,quotes&access_token=${encodeURIComponent(token)}`);
+    r.insights_http = ins.http;
+    if (ins.http === 200 && !ins.body?.error) {
+      r.insights_available = true;
+      r.metrics = Object.fromEntries((ins.body?.data ?? []).map((d: any) => [String(d.name), d?.values?.[0]?.value ?? d?.total_value?.value ?? null]));
+    } else {
+      r.insights_available = false;
+      r.error = { code: ins.body?.error?.code ?? null, subcode: ins.body?.error?.error_subcode ?? null, message: String(ins.body?.error?.message ?? '').split(token).join('***').slice(0, 200) };
+    }
+    out.threads = r;
+  }
+  // 追加の権限の有無(読み取りの確認だけ。権限は足さない)
+  if (token) {
+    const me: any = await (async () => { try { const r = await deps.fetch(`${THREADS_BASE}/me?fields=id,username&access_token=${encodeURIComponent(token)}`, { method: 'GET', signal: AbortSignal.timeout(10_000) }); return { http: r.status, body: await r.json().catch(() => null) }; } catch { return { http: 0, body: null }; } })();
+    const cap: Record<string, unknown> = { me_http: me.http };
+    const probe = async (name: string, url: string) => { try { const r = await deps.fetch(url, { method: 'GET', signal: AbortSignal.timeout(10_000) }); const b: any = await r.json().catch(() => null); cap[name] = r.status === 200 && !b?.error ? { ok: true, http: 200 } : { ok: false, http: r.status, code: b?.error?.code ?? null, message: String(b?.error?.message ?? '').split(token).join('***').slice(0, 160) }; } catch (e) { cap[name] = { ok: false, http: 0, message: 'network' }; } };
+    const enc = encodeURIComponent(token);
+    if (t) await probe('replies_read_on_own_post', `${THREADS_BASE}/${t.remote_id}/replies?fields=id&access_token=${enc}`);
+    await probe('keyword_search', `${THREADS_BASE}/keyword_search?q=${encodeURIComponent('メロジョイ')}&search_type=RECENT&fields=id&access_token=${enc}`);
+    if (me.body?.id) await probe('publishing_limit', `${THREADS_BASE}/${me.body.id}/threads_publishing_limit?fields=quota_usage,config&access_token=${enc}`);
+    out.threads_capabilities = cap;
+  }
+  out.x_read = { bearer_token_present: !!env.X_BEARER_TOKEN, x_direct_api_credentials_present: !!(env.X_CONSUMER_KEY && env.X_ACCESS_TOKEN), buffer_can_read_other_accounts: false };
+  // X (Buffer 経由)
+  const x = await last('x');
+  if (env.X_BACKEND !== 'buffer' || !env.BUFFER_API_TOKEN || !env.BUFFER_CHANNEL_ID) out.x = { checked: false, reason: 'buffer_not_configured' };
+  else if (!x) out.x = { checked: false, reason: 'no_posted_row' };
+  else {
+    const r: Record<string, unknown> = { checked: true, bank_id: x.bank_id, posted_at: x.created_at };
+    const text = (await env.DB.prepare("SELECT text FROM post_log WHERE platform = 'x' AND remote_id = ? LIMIT 1").bind(x.remote_id).first<{ text: string | null }>())?.text ?? '';
+    const norm = (v: string) => v.replace(/\s+/g, ' ').trim();
+    for (const withMetrics of [true, false]) {
+      try {
+        const nodes = await listBufferPosts(deps, env.BUFFER_API_TOKEN, env.BUFFER_CHANNEL_ID, { withMetrics, first: 30 });
+        const n = nodes.find((v) => norm(v.text ?? '') === norm(text));
+        r[withMetrics ? 'posts_list_with_metrics' : 'posts_list_without_metrics'] = 'ok';
+        if (n) {
+          r.matched_in_buffer = true; r.buffer_status = n.status ?? null;
+          if (withMetrics) { r.metrics_present = Array.isArray(n.metrics) && n.metrics.length > 0; r.metrics = (n.metrics ?? []).map((q) => ({ type: q.type, name: q.name, value: q.value ?? null })); }
+        } else r.matched_in_buffer = r.matched_in_buffer ?? false;
+        if (withMetrics) break;
+      } catch (e) {
+        r[withMetrics ? 'posts_list_with_metrics' : 'posts_list_without_metrics'] = String((e as Error)?.message ?? e).split(env.BUFFER_API_TOKEN).join('***').slice(0, 240);
+      }
+    }
+    out.x = r;
+  }
+  return out;
+}

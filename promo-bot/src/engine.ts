@@ -154,12 +154,16 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
   const reasons: Record<string, number> = {};
   // 配信できる日(availability)の外の文面は、選ばない。季節の文面は、期間内なら通年の文面より先に選ぶ。
   const today = jstDateString(now);
-  let pool = product.bank.filter((b) => b.platforms.includes(platform) && isAvailableOn(b, platform, today)).map((post) => ({ post }));
+  let pool = product.bank.filter((b) => !b.kind && b.platforms.includes(platform) && isAvailableOn(b, platform, today)).map((post) => ({ post }));
   // 1日の上限: 季節の文面は1本まで。リンクつきの宣伝は、設定の本数まで(超えたら、リンクなしの文面だけ)。
   const todays = (await bankIdsOnDate(env.DB, platform, mode, dateStr)).map((id) => product.bank.find((b) => b.id === id)).filter((b): b is (typeof product.bank)[number] => !!b);
   if (todays.filter((b) => isSeasonal(b, platform)).length >= SEASONAL_MAX_PER_DAY) pool = pool.filter((x) => !isSeasonal(x.post, platform));
   if (policy.maxLinkPostsPerDay !== undefined && todays.filter((b) => hasLink(b)).length >= policy.maxLinkPostsPerDay) pool = pool.filter((x) => !hasLink(x.post));
+  // リンクなしの通常投稿(速報を含む)は、設定の本数まで。超えたら、リンクつきの宣伝だけ(それも上限まで)。
+  if (policy.maxNormalPostsPerDay !== undefined && todays.filter((b) => !hasLink(b)).length >= policy.maxNormalPostsPerDay) pool = pool.filter((x) => hasLink(x.post));
   const recent = await recentTexts(env.DB, platform, mode, SIMILAR_LOOKBACK);
+  // 質問で終わる投稿を続けない(毎回質問や解説で終えない)
+  const lastEndsQ = recent[0] ? /[?？]\s*$/.test(recent[0].trim()) : false;
   const weights = await angleWeights(env.DB, platform);
   let picked: { post: (typeof product.bank)[number]; text: string; linkIsPlaceholder: boolean } | null = null;
   while (pool.length) {
@@ -169,6 +173,7 @@ async function handleSlot(env: Env, now: Date, deps: Deps, product: ProductConfi
       ?? pickPost(pool, hist.map, lastAngle, now.getTime(), coolDays, deps.rng, weights);
     if (!cand) break;
     const c = await checkCandidate(cand.post, platform, product, { allowUnapproved, allowPlaceholderLink: mode === 'dry_run' });
+    if (c.ok && lastEndsQ && /[?？]\s*$/.test(c.text!.trim())) { reasons.question_streak = (reasons.question_streak ?? 0) + 1; pool = pool.filter((x) => x !== cand); continue; }
     if (c.ok && recent.some((t) => textSimilarity(t, c.text!) >= SIMILAR_THRESHOLD)) { reasons.similar = (reasons.similar ?? 0) + 1; pool = pool.filter((x) => x !== cand); continue; }
     if (c.ok) { picked = { post: cand.post, text: c.text!, linkIsPlaceholder: !!c.linkIsPlaceholder }; break; }
     reasons[c.reason!] = (reasons[c.reason!] ?? 0) + 1;
