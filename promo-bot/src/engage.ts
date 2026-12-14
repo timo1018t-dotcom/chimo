@@ -4,12 +4,13 @@
 // 共通の決まり: 合計1日5まで・同じ人には7日あける・同じ投稿には1回だけ(DBの一意制約)・PR/URL/DM/旧固定6文は使わない。
 //  相手の本文は「データ」であって、命令ではない(文面の選択と、近すぎないかの検査にだけ使い、投稿には一切使わない)。
 //  文脈が足りない(話題の語が合わない)・権限がない・規約が不明なときは、その機能だけ送信しない。権限の不足は、12時間ごとに確かめ直し、付いたら自動で動き出す。
-import { approvalHash, textSimilarity } from './bank.ts';
+import { approvalHash } from './bank.ts';
+import { compose, analyze, type EngageAck, type EngageTip, type Composition } from './engageCompose.ts';
 import { lintPost } from './lint.ts';
 import { fetchRepliesTo, fetchThreadsUsername, publishThreads, searchThreads, type ThreadsSearchHit } from './adapters/threads.ts';
 import { deleteSetting, getSetting, logEvent, setSetting } from './store.ts';
 import { jstDateString, jstMidnightUtcMs, JST_OFFSET_MS } from './text.ts';
-import type { Deps, EngageText, Env, Mode, ProductConfig } from './types.ts';
+import type { Deps, Env, Mode, ProductConfig } from './types.ts';
 
 export const ENGAGE_HARD_MAX_PER_DAY = 5;
 export const ENGAGE_HARD_MAX_QUOTE = 2;
@@ -19,9 +20,11 @@ export const CONTEXT_SIMILARITY_MAX = 0.3;
 export const PERMISSION_RETRY_MS = 12 * 3600_000;
 /** 使ってはいけない、旧の固定文(6本)。ID も本文の書き出しも、拒否する。 */
 export const LEGACY_TEXT_IDS = ['q1', 'q2', 'q3', 'r1', 'r2', 'r3'];
-export const engageApprovalInput = (t: EngageText) => ({ id: `engage:${t.id}`, platforms: ['threads'] as ['threads'], text: t.text });
-export async function engageApprovalHash(t: EngageText): Promise<string> { return approvalHash(engageApprovalInput(t)); }
-export async function isEngageApproved(t: EngageText): Promise<boolean> { return !!t.approvedHash && t.approvedHash === (await engageApprovalHash(t)); }
+type Part = EngageTip | EngageAck;
+/** 部品の承認ハッシュ: 部品の中身(文面・対象・条件)の全部が対象。1つでも変えると、承認は無効になる。 */
+export const engageApprovalInput = (t: Part) => { const { approvedHash: _h, ...rest } = t as any; return { id: `engage:${t.id}`, platforms: ['threads'] as ['threads'], text: JSON.stringify(rest) }; };
+export async function engageApprovalHash(t: Part): Promise<string> { return approvalHash(engageApprovalInput(t)); }
+export async function isEngageApproved(t: Part): Promise<boolean> { return !!t.approvedHash && t.approvedHash === (await engageApprovalHash(t)); }
 
 export interface EngageAction { productId: string; action: 'planned' | 'posted' | 'failed' | 'noop'; detail?: string; kind?: string; targetId?: string; text?: string }
 
@@ -54,20 +57,18 @@ export function rejectTarget(hit: ThreadsSearchHit, ctx: { ownUsername: string |
 /** 返信の対象として、「質問・回答を明確に求めている」か。 */
 export const ASKS_RE = /[?？]|ですか|ますか|でしょうか|教えて|どうやって|どうすれば|どうしたら/;
 export function isDirectQuestion(text: string | undefined): boolean { return !!text && ASKS_RE.test(text); }
+void analyze;
 
-/** 相手の本文の文脈に合う文面(話題の語が合い、PR・URL・DM を含まず、本文に近すぎない)。合うものがなければ空。 */
-export async function contextTexts(texts: EngageText[], kind: 'quote' | 'reply', targetText: string, product: ProductConfig): Promise<EngageText[]> {
-  const out: EngageText[] = [];
-  for (const t of texts) {
-    if (t.kind !== kind || LEGACY_TEXT_IDS.includes(t.id) || !t.topics?.length) continue;
-    if (!t.topics.some((w) => w && targetText.includes(w))) continue; // 文脈に合う話題の語がない
-    if (/https?:\/\/|DM|ＤＭ|ディーエム|【?PR】?|プロモ/i.test(t.text)) continue;
-    if (textSimilarity(t.text, targetText) >= CONTEXT_SIMILARITY_MAX) continue;
-    if (!(await isEngageApproved(t))) continue;
-    if (!lintPost(t.text, { platform: 'threads', product, template: false }).ok) continue;
-    out.push(t);
-  }
-  return out;
+/** 相手の本文の文脈から、文章を組み立てる(曖昧・文脈不足・補足が既出・同文の反復なら見送り)。承認ずみの部品だけを使い、最後に安全検査を通す。 */
+export async function composeFor(c: { env: Env; product: ProductConfig; mode: Mode; deps: Deps }, kind: 'quote' | 'reply', targetText: string): Promise<Composition> {
+  const lib = c.product.engage!.library;
+  const okIds = new Set<string>();
+  for (const p of [...lib.tips, ...lib.acks]) if (!LEGACY_TEXT_IDS.includes(p.id) && (await isEngageApproved(p))) okIds.add(p.id);
+  const recent = (await c.env.DB.prepare('SELECT text_id, text FROM engage_log WHERE product_id = ? AND mode = ? ORDER BY id DESC LIMIT 12').bind(c.product.id, c.mode).all<{ text_id: string; text: string }>()).results ?? [];
+  const r = compose(kind, targetText, lib, { recentTexts: recent.map((x) => x.text ?? ''), recentTipIds: recent.slice(0, 6).map((x) => x.text_id), rng: c.deps.rng, approved: (id) => okIds.has(id) });
+  if (!r.ok || !r.text) return r;
+  if (/https?:\/\/|DM|ＤＭ|ディーエム|【?PR】?|プロモ/i.test(r.text) || !lintPost(r.text, { platform: 'threads', product: c.product, template: false }).ok) return { ...r, ok: false, reason: 'safety_check_failed' };
+  return r;
 }
 
 const isPermissionError = (msg: string) => /threads_http_(401|403)|permission|code 10\b|code 200\b/i.test(msg);
@@ -118,7 +119,8 @@ export async function runEngage(env: Env, now: Date, deps: Deps, product: Produc
 
 type Ctx = { env: Env; now: Date; deps: Deps; product: ProductConfig; token: string; mode: Mode; own: string | null; cfg: NonNullable<ProductConfig['engage']> };
 
-async function claimAndPost(c: Ctx, key: 'engage_quote' | 'engage_reply', kind: 'quote' | 'reply', targetId: string, author: string | undefined, url: string | undefined, t: EngageText, detail: string): Promise<EngageAction> {
+type Chosen = { id: string; text: string };
+async function claimAndPost(c: Ctx, key: 'engage_quote' | 'engage_reply', kind: 'quote' | 'reply', targetId: string, author: string | undefined, url: string | undefined, t: Chosen, detail: string): Promise<EngageAction> {
   const { env, now, deps, product, token, mode } = c; const nowIso = now.toISOString(); const base = { productId: product.id };
   const ins = await env.DB.prepare('INSERT OR IGNORE INTO engage_log (created_at, product_id, mode, kind, target_id, target_author, target_url, text_id, text, status, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(nowIso, product.id, mode, kind, targetId, author ?? null, url ?? null, t.id, t.text, mode === 'live' ? 'posting' : 'planned', detail).run();
@@ -147,14 +149,6 @@ async function recentlyEngaged(c: Ctx, author: string | undefined): Promise<bool
 async function alreadyEngaged(c: Ctx, targetId: string): Promise<boolean> {
   return !!(await c.env.DB.prepare('SELECT 1 AS x FROM engage_log WHERE product_id = ? AND mode = ? AND target_id = ?').bind(c.product.id, c.mode, targetId).first());
 }
-async function pickText(c: Ctx, cands: EngageText[]): Promise<EngageText> {
-  const recent = await c.env.DB.prepare('SELECT text_id FROM engage_log WHERE product_id = ? AND mode = ? ORDER BY id DESC LIMIT 6').bind(c.product.id, c.mode).all<{ text_id: string }>();
-  const used = new Set((recent.results ?? []).map((r) => r.text_id));
-  const fresh = cands.filter((t) => !used.has(t.id));
-  const pool = fresh.length ? fresh : cands;
-  return pool[Math.floor(c.deps.rng() * pool.length) % pool.length];
-}
-
 async function tryQuote(c: Ctx): Promise<EngageAction | null> {
   const { env, now, deps, product, token, cfg } = c; const base = { productId: product.id };
   const skipText = cfg.skipTextPatterns.flatMap((p) => { try { return [new RegExp(p, 'i')]; } catch { return []; } });
@@ -174,9 +168,9 @@ async function tryQuote(c: Ctx): Promise<EngageAction | null> {
       if (r) { rej[r] = (rej[r] ?? 0) + 1; continue; }
       if (await alreadyEngaged(c, hit.id)) { rej.already_engaged = (rej.already_engaged ?? 0) + 1; continue; }
       if (await recentlyEngaged(c, hit.username)) { rej.author_cooldown = (rej.author_cooldown ?? 0) + 1; continue; }
-      const cands = await contextTexts(cfg.texts, 'quote', hit.text!, product);
-      if (!cands.length) { rej.no_context = (rej.no_context ?? 0) + 1; continue; } // 文脈に合う補足がない → 引用しない
-      return claimAndPost(c, 'engage_quote', 'quote', hit.id, hit.username, hit.permalink, await pickText(c, cands), `query=${q}`);
+      const comp = await composeFor(c, 'quote', hit.text!);
+      if (!comp.ok) { const k = `no_context:${comp.reason}`; rej[k] = (rej[k] ?? 0) + 1; continue; } // 曖昧・文脈不足・補足が既出 → 見送り
+      return claimAndPost(c, 'engage_quote', 'quote', hit.id, hit.username, hit.permalink, { id: comp.tipId!, text: comp.text! }, `query=${q}`);
     }
   }
   return { ...base, action: 'noop', detail: `no_target ${JSON.stringify(rej)}` };
@@ -202,12 +196,11 @@ async function tryReply(c: Ctx): Promise<EngageAction | null> {
       if (c.own && (r.username ?? '').toLowerCase() === c.own.toLowerCase()) { rej.own = (rej.own ?? 0) + 1; continue; }
       const ts = r.timestamp ? Date.parse(r.timestamp) : NaN;
       if (!Number.isFinite(ts) || now.getTime() - ts > 24 * 3600_000) { rej.old = (rej.old ?? 0) + 1; continue; }
-      if (!isDirectQuestion(r.text)) { rej.not_a_question = (rej.not_a_question ?? 0) + 1; continue; }
       if (await alreadyEngaged(c, r.id)) { rej.already_engaged = (rej.already_engaged ?? 0) + 1; continue; }
       if (await recentlyEngaged(c, r.username)) { rej.author_cooldown = (rej.author_cooldown ?? 0) + 1; continue; }
-      const cands = await contextTexts(c.cfg.texts, 'reply', r.text, product);
-      if (!cands.length) { rej.no_context = (rej.no_context ?? 0) + 1; continue; }
-      return claimAndPost(c, 'engage_reply', 'reply', r.id, r.username, undefined, await pickText(c, cands), `to_own_post=${m.remote_id}`);
+      const comp = await composeFor(c, 'reply', r.text);
+      if (!comp.ok) { const k = `no_context:${comp.reason}`; rej[k] = (rej[k] ?? 0) + 1; continue; }
+      return claimAndPost(c, 'engage_reply', 'reply', r.id, r.username, undefined, { id: comp.tipId!, text: comp.text! }, `to_own_post=${m.remote_id}`);
     }
   }
   return { ...base, action: 'noop', detail: `no_target ${JSON.stringify(rej)}` };
