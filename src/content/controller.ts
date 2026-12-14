@@ -1,11 +1,11 @@
 import type { SiteAdapter } from '../adapters/types';
-import { catalogById, catalogKeyword } from '../core/catalog';
+import { jstClock } from '../core/scheduler';
 import { decide, DEFAULT_FLOW_TIMEOUT_MS, DEFAULT_QUEUE_TIMEOUT_MS } from '../core/flow';
 import { ERROR_GUIDE } from '../core/errors';
 import type { NewLog } from '../core/log';
 import { normText, parseKeywordLines } from '../core/text';
 import { runFast, type FastDeps, type FastResult } from './fastpath';
-import { runFastItems } from './fastitems';
+import { itemsOf, runFastItems } from './fastitems';
 import type {
   Capabilities,
   FlowState,
@@ -419,65 +419,6 @@ export class Controller {
   }
 
   /**
-   * カタログで選んだ商品(product.variantId)のとき、販売開始と同時に、その種類のカートリンクを1回だけ開く。
-   * 一覧に商品が出るのを待たない(12-12 は一覧に出るまで約8秒)。チェックアウトに着かなかったら(売り切れ・まだ在庫が無いなど)、
-   * 記録を戻して、いつもの方法(一覧から商品名で探す・高速モード)に切り替える。開くのは1回だけ(お店への通信を増やさない)。
-   * 戻り値 true は「このページでは、ほかの処理をしない」。
-   */
-  private async knownVariantStep(ctx: CtxResponse, snap: PageSnapshot, caps: Capabilities, product: NonNullable<CtxResponse['product']>): Promise<boolean> {
-    const id = product.variantId;
-    const { adapter } = this.d;
-    const flow = ctx.flow;
-    const last = ctx.run.lastSaleAt;
-    if (!id || !adapter.directCheckoutUrl || !caps.autoMonitor || !caps.autoCart || !flow || last === null || last === undefined || adapter.id === 'mock-store') return false;
-    const key = `stock-assist:known:${flow.runId}:${last}`;
-    const state = this.ssGet(key);
-    const t = this.now();
-    const windowMs = adapter.fastPath?.windowMs ?? 20_000;
-    const item = catalogById(id);
-    const label = item ? `${item.name}(${item.code})` : `種類ID ${id}`;
-    const log = (event: string, st = 'diag') => void this.d.bridge.flow({}, undefined, { product: product.name, event: event.slice(0, 400), state: st });
-    if (state === null || state === '') {
-      if (t < last || t - last > windowMs || flow.cartAttempted || flow.step !== 'watching') return false;
-      if (!(this.d.storage ?? safeSession()) || !this.ssSet(key, 'tried')) return false; // 1回だけ、を記録できないときは使わない(安全側)
-      const url = adapter.directCheckoutUrl(new URL(this.d.href()), id, product.quantity);
-      if (!url) return false;
-      // 送る前に最新の状態を確かめて、記録する(二重処理の防止)
-      if (!(await this.refreshCtx(true))) return false;
-      const c = this.ctx as CtxResponse;
-      if (!c.product?.enabled || !c.flow || c.flow.step !== 'watching' || c.flow.cartAttempted) return false;
-      await this.d.bridge.flow({ cartAttempted: true, step: 'carted', detectedAt: t, timestamps: { T1: t, T2: t } }, 'in_stock', {
-        product: product.name,
-        event: `カタログの商品: 販売開始と同時にカートリンクを開く(${label}・${product.quantity}個) 販売開始から${t - last}ms`,
-        state: 'in_stock',
-        durationMs: t - last,
-      });
-      this.progress('チェックアウトへ', `カタログで選んだ商品のカートリンクを開きます(${label.slice(0, 30)})`);
-      this.stop();
-      this.go(url, 'カタログの商品のカートリンクを開く');
-      return true;
-    }
-    if (state !== 'tried') return false;
-    if (snap.kind === 'payment' || snap.kind === 'checkout') {
-      this.ssSet(key, 'arrived');
-      // 着いたチェックアウトに、選んだ商品の名前が出ているか(別の種類に寄っていないか)を確かめて残す
-      const want = normText(item ? catalogKeyword(item) : (product.titleKeyword ?? '').split('\n')[0] ?? '');
-      const text = normText(this.d.doc.body?.textContent ?? '');
-      const ok = want === '' || text.includes(want);
-      log(`カタログの商品: チェックアウトに到達・商品名の確認=${want === '' ? '確認できる名前が無い' : ok ? '一致' : '見当たらない'}(${label})`);
-      if (!ok) void this.d.bridge.notify(`known:${flow.runId}`, '商品名を確認してください', `選んだ商品(${label.slice(0, 30)})と違う種類が入っている可能性があります。決済の前に、商品名と種類を確認してください。`, 'stock', true);
-      return false; // あとは、いつもの「支払い画面へ引き渡し」
-    }
-    // チェックアウトに着かなかった(売り切れ・まだ在庫が無い・カートの画面など): 記録を戻して、いつもの方法に切り替える
-    this.ssSet(key, 'fallback');
-    log(`カタログの商品: カートリンクでは買えませんでした(着いたページ=${snap.kind})。いつもの方法(一覧から商品名で探す)に切り替えます`);
-    await this.d.bridge.flow({ releaseAttempt: true, step: 'watching' }, 'waiting', { product: product.name, event: 'カタログの商品: 記録を戻して、一覧から探す', state: 'diag' });
-    this.stop();
-    this.go(product.url, 'カートリンクで買えなかったので、一覧へ戻る');
-    return true;
-  }
-
-  /**
    * 販売開始の前に、カートの中身を読む(記録と、お知らせ)。
    * カートに商品が残っていると、カートに入れたあとの確認で「想定外」になって止まるため、前もって知らせる。
    */
@@ -542,7 +483,8 @@ export class Controller {
     if (last === null || last === undefined || !flow || flow.cartAttempted) return false;
     const t = this.now();
     // 複数のアイテム(2つ以上)は、高速モードのあとも、再読み込みの時間(2分)まで、同じ方法で(約2秒おきに)確かめる
-    const multi = (product.items?.length ?? 0) >= 2;
+    // カタログで選んだ商品(1つでも)も同じ扱い(v1.6.0)
+    const multi = itemsOf(product) !== null;
     const window = multi ? Math.max(policy.windowMs, this.d.adapter.reload?.windowMs ?? 0) : policy.windowMs;
     if (t < last || t - last > window) return false;
     if (snap.kind !== 'product' && snap.kind !== 'listing' && snap.kind !== 'unknown') return false;
@@ -564,13 +506,19 @@ export class Controller {
     key: string,
     fetcher: NonNullable<ControllerDeps['fetch']>,
   ): Promise<void> {
-    const policy = this.d.adapter.fastPath as NonNullable<SiteAdapter['fastPath']>;
+    const base = this.d.adapter.fastPath as NonNullable<SiteAdapter['fastPath']>;
+    // 確認の開始を遅らせるのは、販売開始の時刻(ちょうどの分)を待っていたときだけ。
+    // 止まったあとに開始し直したとき(販売開始の記録が、その時刻になる)は、すぐ確認する
+    const onTime = last % 60_000 < 2_000;
+    const policy = onTime ? base : { ...base, startDelayMs: 0 };
     const flow = ctx.flow as FlowState;
+    if (!onTime)
+      void this.d.bridge.flow({}, undefined, { product: product.name, event: `開始し直し: このあとの「販売開始から」は、開始し直した時刻(${jstClock(last)})からの時間です(予定の販売開始時刻からではありません)`, state: 'diag' });
     const logLine = (event: string, state = 'diag') => void this.d.bridge.flow({}, undefined, { product: product.name, event: event.slice(0, 400), state });
     let r: FastResult;
     try {
       this.progress('高速モード確認中', '高速モードを始めました。画面は切り替えずに、裏でお店のデータを読んでいます');
-      await this.d.bridge.flow({}, 'waiting', { product: product.name, event: `高速モード開始(画面を切り替えず、裏で約${policy.intervalMs / 1000}秒おきに確認${policy.productOnly ? '・商品データだけ' : ''})`, state: 'waiting' });
+      await this.d.bridge.flow({}, 'waiting', { product: product.name, event: `高速モード開始(画面を切り替えず、裏で約${policy.intervalMs / 1000}秒おきに確認${policy.startDelayMs ? `・販売開始の${policy.startDelayMs / 1000}秒後から` : ''}${policy.productOnly ? '・商品データだけ' : ''})`, state: 'waiting' });
       // productOnly のお店は、商品データを `/products/<名前>.js` で読む(一覧の中の商品URL `/collections/…/products/…` でも)
       const fastProduct = policy.productOnly ? { ...product, url: productUrlFor(this.d.adapter, product.url) ?? product.url } : product;
       const deps: FastDeps = {
@@ -616,8 +564,8 @@ export class Controller {
           return { promise, cancel: () => clearTimeout(id) };
         },
       };
-      if ((product.items?.length ?? 0) >= 2) {
-        // 複数のアイテム: 販売開始から20秒は高速モードの間隔、そのあと2分までは再読み込みと同じ約2秒おき(読むものの数に合わせて広げる)
+      if (itemsOf(product) !== null) {
+        // 複数のアイテム・カタログの商品: 販売開始から20秒は高速モードの間隔、そのあと2分までは再読み込みと同じ約2秒おき(読むものの数に合わせて広げる)
         r = { status: 'timeout', polls: 0 };
         if (this.now() - last <= policy.windowMs) r = await runFastItems(product, last, policy, deps, '高速');
         const reload = this.d.adapter.reload;
@@ -672,8 +620,8 @@ export class Controller {
         await this.d.bridge.halt(r.code, r.reason);
         return;
       case 'timeout':
-        if ((product.items?.length ?? 0) >= 2) {
-          // 複数のアイテムは、再読み込みの時間(2分)まで確かめ終えている。ここで止める(1つ目のアイテムだけを買う動きにはしない)
+        if (itemsOf(product) !== null) {
+          // 複数のアイテム・カタログの商品は、再読み込みの時間(2分)まで確かめ終えている。ここで止める(1つ目のアイテムだけを買う動きにはしない)
           const sec = (this.d.adapter.reload?.windowMs ?? policy.windowMs) / 1000;
           logLine(`複数のアイテム: 販売開始から${sec}秒たっても、買えるアイテムがありませんでした(確認${r.polls}回)`);
           this.progress('停止', `販売開始から${sec}秒たっても、買えるアイテムがありませんでした`);
@@ -715,7 +663,7 @@ export class Controller {
     const last = ctx.run.lastSaleAt;
     const flow = ctx.flow;
     if (last === null || last === undefined || !flow) return;
-    const label = snap.kind === 'payment' || snap.kind === 'checkout' ? 'チェックアウト画面' : snap.kind === 'cart' ? 'カート画面' : '';
+    const label = snap.kind === 'payment' || snap.kind === 'checkout' ? 'チェックアウト画面' : snap.kind === 'cart' ? 'カート画面' : snap.kind === 'queue' ? '順番待ちの画面(待機列。決済の画面ではありません)' : '';
     if (!label) return;
     const t = this.now();
     if (t < last || t - last > 10 * 60_000) return;
@@ -728,6 +676,8 @@ export class Controller {
       state: 'arrive',
       durationMs: t - last,
     });
+    if (snap.kind === 'queue')
+      void this.d.bridge.notify(`queue:${flow.runId}`, '順番待ちです', 'お店の順番待ちの画面です。まだ決済の画面ではありません。この画面のまま待ってください(ツールは何もしません)。', 'stock', false);
   }
 
   private kick(): void {
@@ -853,8 +803,6 @@ export class Controller {
 
     // --- 高速モード: 販売開始の直前に、確認を細かくし、直後に、裏で商品を探してカートに入れる ---
     this.armSale(ctx, caps);
-    // --- カタログで選んだ商品(種類IDが分かっている): 販売開始と同時に、カートリンクを1回だけ開く(v1.5.9) ---
-    if (await this.knownVariantStep(ctx, snap, caps, product)) return;
     if (this.maybeStartFast(ctx, snap, caps, product)) {
       await this.setStatus('waiting');
       return;

@@ -313,7 +313,7 @@ async function runFastCore(product: Product, since: number, policy: FastPathPoli
   const check = (res: Response): Response => {
     if (res.redirected) {
       try {
-        if (/^\/(throttle|checkpoint|challenge)/.test(new URL(res.url).pathname)) throw new Blocked('順番待ち・確認の画面になりました');
+        if (/(^|\/)(throttle|checkpoint|challenge)(\/|$)/.test(new URL(res.url).pathname)) throw new Blocked('順番待ち・確認の画面になりました');
       } catch (e) {
         if (e instanceof Blocked) throw e;
       }
@@ -830,6 +830,13 @@ async function runFastCore(product: Product, since: number, policy: FastPathPoli
     return null;
   };
 
+  // 販売開始から startDelayMs たつまでは、お店に何も読みに行かない(v1.6.0)
+  const startAt = since + Math.max(0, policy.startDelayMs ?? 0);
+  if (d.now() < startAt) {
+    tr.note(`確認は販売開始から${Math.round((startAt - since) / 1000)}秒後(${startAt - d.now()}ms後)に始めます`);
+    progress(`販売開始から${Math.round((startAt - since) / 1000)}秒後に確認を始めます`);
+    while (d.now() < startAt && d.shouldContinue()) await d.sleep(Math.min(startAt - d.now(), 500));
+  }
   const maxInFlight = Math.max(1, policy.maxInFlight ?? 1);
   const inflight = new Set<Promise<void>>();
   /** 終わるとき: 進めている途中の決定があれば、それを待ってから返す(時間切れと、進めた記録が食い違わないように) */

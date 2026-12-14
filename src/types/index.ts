@@ -49,6 +49,8 @@ export interface ProductItem {
   quantity: number;
   /** 商品ページのURL(任意)。あれば、一覧から探さずに、この商品のデータを確かめる */
   url?: string;
+  /** 商品カタログ(core/catalog.ts)で選んだ種類のID。あれば、この種類だけを買う(ほかの種類には替えない)(v1.6.0) */
+  variantId?: number;
 }
 
 export interface Settings {
@@ -81,6 +83,8 @@ export interface RunState {
   /** 直近で販売開始時刻になった時刻(epoch ms)。「販売開始」の表示に使う */
   lastSaleAt: number | null;
   lastError: ErrorCode | null;
+  /** お店からアクセスを制限された(429 など)あと、この時刻(epoch ms)までは「開始」できない(v1.6.1) */
+  blockedUntil?: number | null;
 }
 
 export type PageKind =

@@ -25,7 +25,7 @@ describe('start / stop', () => {
     expect(env.alarms.get(ALARM_SALE)).toBe(JST(2026, 12, 2, 12));
     expect(env.alarms.get(ALARM_LEAD)).toBe(JST(2026, 12, 2, 11, 55));
     expect((await store.getFlow())?.step).toBe('watching');
-    expect((await store.getLogs()).some((l) => l.event === '待機開始')).toBe(true);
+    expect((await store.getLogs()).some((l) => l.event === '待機開始(予定の販売開始 12:00:00)')).toBe(true);
     expect((await store.getRun()).lastSaleAt).toBeNull(); // 12時前に押したときは、すぐ開始しない
   });
 
@@ -36,7 +36,25 @@ describe('start / stop', () => {
     const run = await store.getRun();
     expect(run).toMatchObject({ running: true, lastSaleAt: JST(2026, 12, 2, 12, 30), nextSaleAt: JST(2026, 12, 3, 12) });
     expect(env.alarms.get(ALARM_SALE)).toBe(JST(2026, 12, 3, 12));
-    expect((await store.getLogs()).some((l) => l.event.includes('すぐ開始'))).toBe(true);
+    expect((await store.getLogs()).some((l) => l.event.includes('すぐ開始・予定の販売開始 12:00:00・このあとの「販売開始から」は、この開始からの時間'))).toBe(true);
+  });
+
+  it('v1.6.1: お店からアクセスを制限された(access_restricted)あとは、1分間「開始」できない。1分たてば開始できる。ほかの理由の停止では制限しない', async () => {
+    const { service, store, env } = await liveReady();
+    env.clock.t = JST(2026, 12, 2, 12, 0, 8);
+    expect((await service.handle({ t: 'start', mode: 'live' })).ok).toBe(true);
+    await service.handle({ t: 'halt', code: 'access_restricted', reason: 'お店から、アクセスを制限されました(HTTP 429)' });
+    expect((await store.getRun()).running).toBe(false);
+    env.clock.t += 10_000;
+    const r = await service.handle({ t: 'start', mode: 'live' });
+    expect(r.ok).toBe(false);
+    expect(r.ok ? '' : r.message).toContain('12:01:08(あと50秒)までは開始できません');
+    expect((await store.getRun()).running).toBe(false);
+    env.clock.t += 50_000;
+    expect((await service.handle({ t: 'start', mode: 'live' })).ok).toBe(true);
+    // ほかの理由(時間切れなど)の停止では、すぐ開始できる
+    await service.handle({ t: 'halt', code: 'timeout', reason: 'x' });
+    expect((await service.handle({ t: 'start', mode: 'live' })).ok).toBe(true);
   });
 
   it('starting exactly at the sale time also begins immediately', async () => {
@@ -124,6 +142,8 @@ describe('alarms, sleep and restart', () => {
     env.clock.t = JST(2026, 12, 2, 12);
     await service.onAlarm(ALARM_SALE, env.clock.t);
     expect(env.notifications.at(-1)?.title).toContain('販売開始');
+    // v1.6.1: 予定の販売開始時刻と、ツールが処理した時刻との差を、別々に残す
+    expect((await store.getLogs()).some((l) => l.event === '販売開始時刻(予定 12:00:00・ツールが処理した時刻との差 0ms)')).toBe(true);
     expect((await store.getRun()).nextSaleAt).toBe(JST(2026, 12, 3, 12));
     expect(env.alarms.get(ALARM_SALE)).toBe(JST(2026, 12, 3, 12));
   });

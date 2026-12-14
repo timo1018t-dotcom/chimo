@@ -108,6 +108,7 @@ export function validateItems(items: ProductItem[], shopUrl: string, extensionOr
     if (kws.some((k) => k.length > 60)) return `${no}: 商品名は、1行60文字以内にしてください`;
     if (!Array.isArray(it?.detail) || it.detail.length > 10 || it.detail.some((d) => typeof d !== 'string' || d.length > 60)) return `${no}: 詳細は10個まで・1つ60文字以内にしてください`;
     if (!Number.isInteger(it.quantity) || it.quantity < 1 || it.quantity > 99) return `${no}: 個数は1〜99の整数で入力してください`;
+    if (it.variantId !== undefined && !(Number.isSafeInteger(it.variantId) && it.variantId > 0)) return `${no}: 種類IDが正しくありません`;
     let isProductPage = false;
     if (it.url !== undefined && it.url !== '') {
       const ue = validateUrl(it.url, extensionOrigin);

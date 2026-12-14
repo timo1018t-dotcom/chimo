@@ -89,3 +89,8 @@ export function lateness(scheduledAt: number, firedAt: number): number {
 }
 
 export const LATE_THRESHOLD_MS = 60_000;
+
+/** 日本時間の時刻 "HH:MM:SS"(ログ用) */
+export function jstClock(t: number): string {
+  return new Date(t + 9 * 3600_000).toISOString().slice(11, 19);
+}

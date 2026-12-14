@@ -7,7 +7,8 @@ import type { Product } from '../../src/types';
 import { LIVE_PRODUCT, makeService } from './helpers';
 
 const ORIGIN = 'https://www.mellojoyjapan.com';
-const SALE = new Date('2026-12-05T03:00:00Z').getTime();
+// ちょうどの分から30秒ずらす(Controller は確認を遅らせない。遅らせる動きは fastpath.test で確かめる)
+const SALE = new Date('2026-12-05T03:00:30Z').getTime();
 beforeEach(() => resetMellojoyState());
 
 describe('無料版: 実行する設定(画面だけでなく内部でも制限する)', () => {
@@ -68,7 +69,7 @@ describe('無料版の商品の選び方: 決まった一覧の商品だけを�
     };
     return { deps, attempts };
   }
-  const SEQ = { ...FAST_POLICY, intervalMs: 300, maxInFlight: 1, windowMs: 1500 };
+  const SEQ = { ...FAST_POLICY, intervalMs: 300, maxInFlight: 1, windowMs: 1500, startDelayMs: 0 };
 
   it('一覧にある商品(モメンドウフ)が買えれば、1個のチェックアウトを開く。一覧に無い商品(鮨)は、買えても選ばない', async () => {
     const r = rig(page([{ h: 'sushi', name: 'メロジョイ極み・鮨', vid: 1, on: true }, { h: 'tofu', name: 'ムースクリーム- メロジョイモメンドウフ', vid: 77, on: true }]));

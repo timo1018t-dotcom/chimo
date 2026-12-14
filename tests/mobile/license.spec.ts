@@ -113,8 +113,8 @@ test('正しいキーで認証 → 購入支援パネルが使える。設定に
   await expect(tid(p.page, 'start')).toBeVisible();
   await expect(tid(p.page, 'buy-paid')).toHaveCount(0); // 購入の案内は出さない
   await tid(p.page, 'tab-settings').click();
-  await expect(tid(p.page, 'f-keyword')).toBeEnabled(); // 制限が外れる
-  await expect(tid(p.page, 'item-add')).toBeVisible();
+  await expect(tid(p.page, 'cat-sel-0')).toBeEnabled(); // 制限が外れる(有料版は、一覧から商品を選ぶ)
+  await expect(tid(p.page, 'cat-add')).toBeVisible();
   await expect(tid(p.page, 'lic-state')).toHaveText('有効');
   await expect(tid(p.page, 'lic-installs')).toHaveText('1/1');
   await expect(tid(p.page, 'lic-masked')).toHaveText(`SAM-****-****-****-${k.keyHint}`);

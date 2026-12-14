@@ -62,6 +62,7 @@ test('Mellojoy 版・複数のアイテム: 設定(商品名+詳細+個数)を�
   await tid(page, 'tab-settings').click();
   await expect(page.locator('#stock-assist-host .title')).toHaveText('メロジョイ購入ツール');
   await expect(tid(page, 'f-time')).toHaveValue('12:00');
+  await tid(page, 'mode-manual').click(); // これまでの「URL を自分で入力する」方法(v1.6.0 から既定は「一覧から選ぶ」)
   await tid(page, 'f-url').fill(`${ORIGIN}/`);
   await tid(page, 'f-keyword').fill('ハロウィン');
   await tid(page, 'f-options').fill('うさぎ');

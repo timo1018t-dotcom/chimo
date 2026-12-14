@@ -65,6 +65,12 @@ async function gotoTab(name: 'main' | 'settings' | 'logs' | 'about') {
   await tid(page, `tab-${name}`).click();
 }
 
+/** Mellojoy 有料版は「一覧から選ぶ」が既定(v1.6.0)。これまでの「URL を自分で入力する」方法に切り替える */
+async function manual() {
+  await tid(page, 'mode-manual').click();
+  await expect(tid(page, 'f-keyword')).toBeVisible();
+}
+
 async function fillSettings(v: { url?: string; name?: string; qty?: string; max?: string; time?: string; lead?: string }) {
   if (v.url !== undefined) await tid(page, 'f-url').fill(v.url);
   if (v.name !== undefined) await tid(page, 'f-keyword').fill(v.name);
@@ -140,6 +146,7 @@ test('初回はチュートリアルが出て、終わると二度と出ない',
 test('設定: 入力チェック(赤字)→ 正しく保存 → 再読み込みで復元', async () => {
   await open();
   await gotoTab('settings');
+  await manual();
   await fillSettings({ url: 'http://example.com/p', name: '', qty: '0', time: '12:00' });
   await tid(page, 'save').click();
   await expect(tid(page, 'err-url')).toContainText('https');
@@ -166,41 +173,63 @@ test('設定: 入力チェック(赤字)→ 正しく保存 → 再読み込み�
   await expect(tid(page, 'sound')).toHaveText('OFF');
 });
 
-test('設定: 商品名をプルダウンで選ぶと、URL の欄にその商品のカートリンクが入り、自分で入力する欄は隠れる。保存すると種類IDも保存(v1.5.10)', async () => {
+test('設定(v1.6.0): どの商品も同じ「プルダウン+個数」。4つ選ぶと URL は1つのカートリンク。その他は自分で入力。削除・保存・再読み込み', async () => {
   await open();
   await gotoTab('settings');
-  await tid(page, 'f-qty').fill('2');
-  await tid(page, 'f-catalog').selectOption('50772836188400');
-  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/cart/50772836188400:2');
-  await expect(tid(page, 'f-keyword')).toHaveValue('モメンドウフ');
-  await expect(tid(page, 'kw-wrap')).toBeHidden();
-  await expect(tid(page, 'catalog-note')).toContainText('販売開始と同時に、このカートリンクを1回だけ開きます');
-  // 数量を変えると、カートリンクの数も変わる
-  await tid(page, 'f-qty').fill('1');
-  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/cart/50772836188400:1');
-  // 選んだまま数秒待っても(画面の作り直しがあっても)、選んだ内容が消えない
+  await expect(tid(page, 'f-keyword')).toHaveCount(0);
+  await expect(tid(page, 'f-url')).toHaveAttribute('readonly', '');
+  await tid(page, 'cat-sel-0').selectOption('49841091936496'); // 贅沢スフレ Z072-2
+  await tid(page, 'cat-qty-0').fill('2');
+  await tid(page, 'cat-add').click();
+  await tid(page, 'cat-sel-1').selectOption('49612062621936'); // 贅沢スフレ Z072-5
+  await tid(page, 'cat-add').click();
+  await tid(page, 'cat-sel-2').selectOption('50407719010544'); // 極み・鮨
+  await tid(page, 'cat-add').click();
+  await tid(page, 'cat-sel-3').selectOption('51244933808368'); // ジンジャーブレッド
+  await tid(page, 'cat-qty-3').fill('3');
+  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/cart/49841091936496:2,49612062621936:1,50407719010544:1,51244933808368:3');
+  await expect(tid(page, 'cat-custom-0')).toBeHidden();
+  // 5つ目は「その他」で自分で入力 → URL はお店のトップになる。そのあと削除
+  await tid(page, 'cat-add').click();
+  await tid(page, 'cat-sel-4').selectOption('other');
+  await expect(tid(page, 'cat-custom-4')).toBeVisible();
+  await tid(page, 'cat-kw-4').fill('ほかの商品');
+  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/');
+  await tid(page, 'cat-del-4').click();
+  await expect(tid(page, 'cat-row-4')).toHaveCount(0);
+  // 選んだまま数秒待っても(画面の作り直しがあっても)消えない
   await page.waitForTimeout(2500);
-  await expect(tid(page, 'f-catalog')).toHaveValue('50772836188400');
+  await expect(tid(page, 'cat-sel-3')).toHaveValue('51244933808368');
   await tid(page, 'save').click();
   await expect(tid(page, 'flash')).toContainText('保存しました');
-  expect(saved('product')).toMatchObject({ url: 'https://www.mellojoyjapan.com/', titleKeyword: 'モメンドウフ', quantity: 1, variantId: 50772836188400 });
+  expect(saved('product')).toMatchObject({
+    url: 'https://www.mellojoyjapan.com/',
+    name: '贅沢スフレ ほか3件',
+    titleKeyword: '贅沢スフレ',
+    quantity: 2,
+    variantId: 49841091936496,
+    items: [
+      { keyword: '贅沢スフレ', detail: [], quantity: 2, variantId: 49841091936496 },
+      { keyword: '贅沢スフレ', detail: [], quantity: 1, variantId: 49612062621936 },
+      { keyword: '極み・鮨', detail: [], quantity: 1, variantId: 50407719010544 },
+      { keyword: 'クリスマスジンジャーブレッドシリーズ', detail: [], quantity: 3, variantId: 51244933808368 },
+    ],
+  });
   await page.reload();
   await gotoTab('settings');
-  await expect(tid(page, 'f-catalog')).toHaveValue('50772836188400');
-  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/cart/50772836188400:1');
+  await expect(tid(page, 'cat-sel-2')).toHaveValue('50407719010544');
+  await expect(tid(page, 'cat-qty-3')).toHaveValue('3');
+  await expect(tid(page, 'f-url')).toHaveValue('https://www.mellojoyjapan.com/cart/49841091936496:2,49612062621936:1,50407719010544:1,51244933808368:3');
   await gotoTab('main');
-  await expect(tid(page, 'product-name')).toContainText('モメンドウフ');
-  // 「その他」に戻すと、カートリンクと商品名が消え、自分で入力する欄が出る
+  await expect(tid(page, 'product-name')).toContainText('贅沢スフレ ほか3件');
+  // 1つだけにして保存すると、アイテムの一覧は無く、その商品の種類IDだけ
   await gotoTab('settings');
-  await tid(page, 'f-catalog').selectOption('');
-  await expect(tid(page, 'f-url')).toHaveValue('');
-  await expect(tid(page, 'f-keyword')).toHaveValue('');
-  await expect(tid(page, 'kw-wrap')).toBeVisible();
-  await tid(page, 'f-url').fill('https://www.mellojoyjapan.com/');
-  await tid(page, 'f-keyword').fill('ほかの商品');
+  for (const i of [3, 2, 1]) await tid(page, `cat-del-${i}`).click();
+  await expect(tid(page, 'cat-del-0')).toHaveCount(0);
   await tid(page, 'save').click();
   await expect(tid(page, 'flash')).toContainText('保存しました');
-  expect(saved('product').variantId).toBeUndefined();
+  expect(saved('product').items).toBeUndefined();
+  expect(saved('product')).toMatchObject({ variantId: 49841091936496, quantity: 2, titleKeyword: '贅沢スフレ' });
 });
 
 test('設定: 自動購入は既定でオフ・注意書きつき。オンにして保存すると、メイン画面にも反映される', async () => {
@@ -211,6 +240,7 @@ test('設定: 自動購入は既定でオフ・注意書きつき。オンにし
   await expect(tid(page, 'auto-notice')).toContainText('規約');
   await expect(tid(page, 'auto-notice')).toContainText('チェックアウト後の操作は行いません');
   await expect(tid(page, 'f-auto')).not.toBeChecked();
+  await manual();
   await fillSettings({ url: LIVE_URL, name: 'テスト商品', qty: '1', time: '12:00' });
   await tid(page, 'f-auto').check();
   await tid(page, 'save').click();
@@ -226,6 +256,7 @@ test('設定: 自動購入は既定でオフ・注意書きつき。オンにし
 test('設定: 「いま開いているページから登録」でURLが入る(商品名は、複数行の1つ)', async () => {
   await open();
   await gotoTab('settings');
+  await manual();
   await tid(page, 'from-page').click();
   await expect(tid(page, 'f-url')).toHaveValue(server.url);
   await expect(tid(page, 'f-name')).toHaveCount(0);
@@ -235,6 +266,7 @@ test('設定: 選択肢を選んだ商品ページ(?variant=)は、その選択�
   await open();
   await page.evaluate(() => history.replaceState(null, '', `${location.pathname}?variant=4455667788&utm_source=x`));
   await gotoTab('settings');
+  await manual();
   await tid(page, 'from-page').click();
   await expect(tid(page, 'f-url')).toHaveValue(`${server.url}?variant=4455667788`);
 });
@@ -242,6 +274,7 @@ test('設定: 選択肢を選んだ商品ページ(?variant=)は、その選択�
 test('設定: お店のトップページ+商品名(複数行)+種類(任意)を保存できる。商品名が無いと、トップページはエラー', async () => {
   await open();
   await gotoTab('settings');
+  await manual();
   await fillSettings({ url: 'https://www.mellojoyjapan.com/', qty: '1', time: '12:00' });
   await tid(page, 'save').click();
   await expect(tid(page, 'err-url')).toContainText('商品名');
@@ -252,6 +285,9 @@ test('設定: お店のトップページ+商品名(複数行)+種類(任意)を
   expect(saved('product')).toMatchObject({ url: 'https://www.mellojoyjapan.com/', titleKeyword: '大福\nムースクリーム', name: '大福・ムースクリーム', optionKeywords: ['ブルーベリー', 'グアバ'] });
   await page.reload();
   await gotoTab('settings');
+  // お店のトップ+商品名の設定は、一覧から選ぶ画面では「その他」の行として出る
+  await expect(tid(page, 'cat-sel-0')).toHaveValue('other');
+  await manual();
   await expect(tid(page, 'f-keyword')).toHaveValue('大福\nムースクリーム');
   await expect(tid(page, 'f-options')).toHaveValue('ブルーベリー\nグアバ');
 });

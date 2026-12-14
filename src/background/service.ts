@@ -3,12 +3,15 @@ import { freeProduct, type Tier } from '../core/tier';
 import { newFlow } from '../core/flow';
 import { markNotified, shouldNotify } from '../core/dedupe';
 import { toCSV, toJSON } from '../core/log';
-import { LATE_THRESHOLD_MS, lateness, leadTime, nextSaleTime, saleTimePassedToday } from '../core/scheduler';
+import { jstClock, LATE_THRESHOLD_MS, lateness, leadTime, nextSaleTime, saleTimePassedToday } from '../core/scheduler';
 import { parseImport, validateProduct, validateSettings } from '../core/validation';
 import { findAdapter } from '../adapters';
 import type { Store } from '../storage/store';
 import type { ErrorCode, FlowState, LogEntry, MetricRecord, Product, RunState } from '../types';
 import type { AppState, CtxResponse, NotifyKind, Request, Response } from '../types/messages';
+
+/** アクセス制限(429 など)のあと、開始できない時間(v1.6.1。所有者の了承した案: 1分) */
+export const BLOCK_COOLDOWN_MS = 60_000;
 
 /** chrome.* への依存を外に出したもの。テストではモックに差し替える。 */
 export interface Env {
@@ -173,6 +176,10 @@ export class Service {
   // --- 開始・停止 -----------------------------------------------------------
   private async start(mode: 'live' | 'demo', demoProduct?: Product): Promise<Response> {
     const now = this.env.now();
+    // お店からアクセスを制限された直後は、開始しない(制限中にまた読みに行かない。v1.6.1)
+    const blockedUntil = mode === 'live' ? ((await this.store.getRun()).blockedUntil ?? null) : null;
+    if (blockedUntil !== null && now < blockedUntil)
+      return { ok: false, message: `お店からアクセスを制限されたため、${jstClock(blockedUntil)}(あと${Math.ceil((blockedUntil - now) / 1000)}秒)までは開始できません。制限が解けるまで待ってください` };
     let product: Product | null;
     if (mode === 'demo') {
       if (!demoProduct) return { ok: false, message: 'デモ用の商品が指定されていません' };
@@ -225,7 +232,12 @@ export class Service {
     await this.store.addLog(
       {
         product: product.name,
-        event: mode === 'demo' ? 'デモ開始' : immediate ? '待機開始(販売開始時刻を過ぎているため、すぐ開始)' : '待機開始',
+        event:
+          mode === 'demo'
+            ? 'デモ開始'
+            : immediate
+              ? `待機開始(販売開始時刻を過ぎているため、すぐ開始・予定の販売開始 ${settings.saleTime}:00・このあとの「販売開始から」は、この開始からの時間)`
+              : `待機開始(予定の販売開始 ${nextSaleAt !== null ? `${jstClock(nextSaleAt).slice(0, 5)}:00` : '-'})`,
         state: 'waiting',
       },
       now,
@@ -247,6 +259,7 @@ export class Service {
       status: manual ? 'stopped' : code === 'sale_ended' ? 'ended' : 'error',
       nextSaleAt: null,
       lastError: manual ? null : code,
+      blockedUntil: code === 'access_restricted' ? now + BLOCK_COOLDOWN_MS : (run.blockedUntil ?? null),
     });
     if (flow && flow.step !== 'done') {
       const stopped: FlowState = { ...flow, step: 'stopped', stopCode: code };
@@ -392,7 +405,7 @@ export class Service {
       await this.notify(`lead:${run.nextSaleAt}`, `まもなく販売開始(約${mins}分後)`, `${product?.name ?? '商品'}の販売開始が近づいています。${lateNote}`, 'lead', false);
     } else if (name === ALARM_SALE && run.nextSaleAt) {
       await this.notify(`sale:${run.nextSaleAt}`, '販売開始の時刻です', `クリックして商品ページを開きます。${lateNote}`, 'sale', false);
-      await this.store.addLog({ product: product?.name ?? '-', event: '販売開始時刻', state: 'waiting', durationMs: late }, now);
+      await this.store.addLog({ product: product?.name ?? '-', event: `販売開始時刻(予定 ${jstClock(run.nextSaleAt)}・ツールが処理した時刻との差 ${late}ms)`, state: 'waiting', durationMs: late }, now);
       await this.store.patchRun({ nextSaleAt: null, lastSaleAt: now });
       await this.schedule(); // 次回分
     }
