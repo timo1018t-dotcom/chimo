@@ -71,6 +71,8 @@ export async function composeFor(c: { env: Env; product: ProductConfig; mode: Mo
   return r;
 }
 
+/** その投稿だけ読めない(消えた・読み込めない): HTTP 400 + code 100 + subcode 33。認証・権限・レート・サーバー側の異常は含めない。 */
+export const isUnreadableObject = (msg: string) => /threads_http_400/.test(msg) && /code 100\b/.test(msg) && /subcode 33\b/.test(msg);
 const isPermissionError = (msg: string) => /threads_http_(401|403)|permission|code 10\b|code 200\b/i.test(msg);
 
 async function gate(env: Env, key: 'engage_quote' | 'engage_reply', now: Date): Promise<boolean> {
@@ -88,6 +90,14 @@ async function onPermissionError(env: Env, key: 'engage_quote' | 'engage_reply',
 }
 async function onRecovered(env: Env, key: 'engage_quote' | 'engage_reply', nowIso: string): Promise<void> {
   if (await getSetting(env.DB, `halt:${key}`)) { await deleteSetting(env.DB, `halt:${key}`); await deleteSetting(env.DB, `${key}_retry_at`); await logEvent(env.DB, 'info', 'resumed', key, nowIso); }
+}
+
+/** 直近の実行結果(候補なし・失敗・停止・送信を区別して残す)。 */
+async function recordLast(env: Env, key: 'quote' | 'reply', now: Date, a: EngageAction | null): Promise<void> {
+  if (!a) return;
+  const d = a.detail ?? '';
+  const result = a.action === 'posted' ? 'posted' : a.action === 'failed' ? 'failed' : /^permission:/.test(d) ? 'halted_permission' : /^(replies_error|search_error)/.test(d) ? 'failed' : /^all_posts_unreadable/.test(d) ? 'all_posts_unreadable' : /^no_target/.test(d) ? 'no_candidates' : a.action;
+  await setSetting(env.DB, `engage_last:${key}`, JSON.stringify({ at: now.toISOString(), result, detail: d.replace(/[0-9]{10,}/g, '…').slice(0, 200) }), now.toISOString());
 }
 
 export async function runEngage(env: Env, now: Date, deps: Deps, product: ProductConfig, globalMode: Mode, token: string | undefined): Promise<EngageAction | null> {
@@ -111,9 +121,9 @@ export async function runEngage(env: Env, now: Date, deps: Deps, product: Produc
   // 2つの機能は独立。片方が止まっていても、もう片方は動く。
   let qa: EngageAction | null = null;
   if (nQ < Math.min(cfg.maxQuotePerDay ?? ENGAGE_HARD_MAX_QUOTE, ENGAGE_HARD_MAX_QUOTE) && (await gate(env, 'engage_quote', now))) {
-    qa = await tryQuote(ctx); if (qa && qa.action !== 'noop') return qa;
+    qa = await tryQuote(ctx); await recordLast(env, 'quote', now, qa); if (qa && qa.action !== 'noop') return qa;
   }
-  if (nR < Math.min(cfg.maxReplyPerDay ?? ENGAGE_HARD_MAX_REPLY, ENGAGE_HARD_MAX_REPLY) && (await gate(env, 'engage_reply', now))) { const ra = await tryReply(ctx); return ra && ra.action !== 'noop' ? ra : (qa ?? ra); }
+  if (nR < Math.min(cfg.maxReplyPerDay ?? ENGAGE_HARD_MAX_REPLY, ENGAGE_HARD_MAX_REPLY) && (await gate(env, 'engage_reply', now))) { const ra = await tryReply(ctx); await recordLast(env, 'reply', now, ra); return ra && ra.action !== 'noop' ? ra : (qa ?? ra); }
   return qa;
 }
 
@@ -181,15 +191,22 @@ async function tryReply(c: Ctx): Promise<EngageAction | null> {
   const since = new Date(now.getTime() - 3 * 86400_000).toISOString();
   const mine = (await env.DB.prepare("SELECT remote_id FROM post_log WHERE platform = 'threads' AND mode = 'live' AND status = 'posted' AND remote_id IS NOT NULL AND created_at >= ? ORDER BY id DESC LIMIT 3").bind(since).all<{ remote_id: string }>()).results ?? [];
   const rej: Record<string, number> = {};
+  let unreadable = 0, readable = 0;
   for (const m of mine) {
     let replies;
     try { replies = await fetchRepliesTo(token, m.remote_id, deps); } catch (e) {
       const msg = String((e as Error)?.message ?? e).split(token).join('***').slice(0, 300);
+      if (isUnreadableObject(msg)) { // その投稿だけ記録して、次の投稿へ(権限エラーとは扱わない)
+        unreadable++;
+        await logEvent(env.DB, 'info', 'engage_post_skipped', `engage_reply: post=${m.remote_id.slice(0, 4)}… 読めない投稿(400/100/33)`, now.toISOString());
+        continue;
+      }
       if (isPermissionError(msg)) { await onPermissionError(env, 'engage_reply', now, msg); return { ...base, action: 'noop', detail: `permission: ${msg}` }; }
       await setSetting(env.DB, 'halt:engage_reply', `${now.toISOString()} hard: ${msg}`, now.toISOString());
       await logEvent(env.DB, 'error', 'engage_halted', `engage_reply: ${msg}`, now.toISOString());
       return { ...base, action: 'noop', detail: `replies_error: ${msg}` };
     }
+    readable++;
     await onRecovered(env, 'engage_reply', now.toISOString());
     for (const r of replies) {
       if (!r.id || !r.text) { rej.no_text = (rej.no_text ?? 0) + 1; continue; }
@@ -203,5 +220,6 @@ async function tryReply(c: Ctx): Promise<EngageAction | null> {
       return claimAndPost(c, 'engage_reply', 'reply', r.id, r.username, undefined, { id: comp.tipId!, text: comp.text! }, `to_own_post=${m.remote_id}`);
     }
   }
-  return { ...base, action: 'noop', detail: `no_target ${JSON.stringify(rej)}` };
+  if (mine.length && !readable) return { ...base, action: 'noop', detail: `all_posts_unreadable skipped=${unreadable}` };
+  return { ...base, action: 'noop', detail: `no_target ${JSON.stringify(rej)} skipped_unreadable=${unreadable}` };
 }

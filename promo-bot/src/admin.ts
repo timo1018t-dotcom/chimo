@@ -83,7 +83,7 @@ export async function handleRequest(req: Request, env: Env, deps: Deps = default
       const cfg = p.engage;
       const texts = cfg ? await Promise.all([...cfg.library.tips, ...cfg.library.acks].map(async (t) => ({ id: t.id, approved: await isEngageApproved(t) }))) : [];
       const recent = await env.DB.prepare('SELECT created_at, mode, kind, target_id, target_author, text_id, status, detail FROM engage_log WHERE product_id = ? ORDER BY id DESC LIMIT 15').bind(p.id).all();
-      out.push({ product: p.id, enabled: !!cfg?.enabled, live_switch: env.ENGAGE_LIVE === 'true', halted: await engageHalt(env), quote_halt: await getSetting(env.DB, 'halt:engage_quote'), reply_halt: await getSetting(env.DB, 'halt:engage_reply'), config: cfg ? { queries: cfg.queries, maxPerDay: cfg.maxPerDay, minIntervalHours: cfg.minIntervalHours, windows: cfg.windows } : null, texts, recent: recent.results });
+      out.push({ product: p.id, enabled: !!cfg?.enabled, live_switch: env.ENGAGE_LIVE === 'true', halted: await engageHalt(env), last_run: { quote: await getSetting(env.DB, 'engage_last:quote'), reply: await getSetting(env.DB, 'engage_last:reply') }, quote_halt: await getSetting(env.DB, 'halt:engage_quote'), reply_halt: await getSetting(env.DB, 'halt:engage_reply'), config: cfg ? { queries: cfg.queries, maxPerDay: cfg.maxPerDay, minIntervalHours: cfg.minIntervalHours, windows: cfg.windows } : null, texts, recent: recent.results });
     }
     return json(out);
   }

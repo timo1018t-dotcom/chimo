@@ -132,6 +132,65 @@ describe('返信(reply): 自分の投稿への、明確な質問だけ', () => {
   });
 });
 
+describe('返信の読み取りエラーの区別', () => {
+  const addPost = (env: any, id: string, at: string) => env.DB.raw.prepare("INSERT INTO post_log (created_at, product_id, platform, bank_id, slot_key, mode, status, remote_id, text) VALUES (?, 'test-product', 'threads', 'b', ?, 'live', 'posted', ?, 'x')").run(at, at.slice(0, 10) + '#' + id, id);
+  const graphErr = (status: number, code: number, sub: number | null, message = 'err') => ({ status, body: { error: { message, code, ...(sub ? { error_subcode: sub } : {}) } } });
+  const fx = (perPost: Record<string, any>) => makeFetch((c) => {
+    if (c.url.includes('/replies')) { const id = (c.url.match(/\/(\w+)\/replies/) ?? [])[1]; return perPost[id] ?? { body: { data: [] } }; }
+    if (c.url.includes('/me?fields=username')) return { body: { username: 'myaccount' } };
+    if (c.url.endsWith('/threads_publish')) return { body: { id: 'ENG1' } };
+    if (c.url.endsWith('/threads')) return { body: { id: 'C1' } };
+    return { status: 404, body: {} };
+  });
+  const noSearch = { search: false };
+  it('400/code100/subcode33(読めない投稿)だけ記録して次の投稿へ。権限停止にしない。候補があれば返信する', async () => {
+    const p = await product(); const env = await liveEnv(); addPost(env, 'OLDER', '2026-12-13T00:00:00Z'); addPost(env, 'GONE', '2026-12-14T01:00:00Z');
+    const f = fx({ GONE: graphErr(400, 100, 33, "Unsupported get request. Object with ID 'GONE' does not exist, cannot be loaded due to missing permissions"), OLDER: { body: { data: [rep('R1', QQ)] } } });
+    await setSetting(env.DB, 'halt:engage_quote', '2026-12-14T00:00:00Z permission: x', 'x'); await setSetting(env.DB, 'engage_quote_retry_at', '2099-01-01T00:00:00Z', 'x');
+    const a = await runEngage(env, NOW, makeDeps(f.fetch), p, 'live', TOKEN);
+    expect(a).toMatchObject({ action: 'posted', kind: 'reply', targetId: 'R1' });
+    expect(await getSetting(env.DB, 'halt:engage_reply')).toBeNull();
+    expect(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM event_log WHERE kind = 'engage_post_skipped'").get().n).toBe(1);
+    expect(JSON.parse((await getSetting(env.DB, 'engage_last:reply'))!).result).toBe('posted');
+  });
+  it('全部読めない投稿なら all_posts_unreadable(失敗でも候補なしでもない)。停止しない', async () => {
+    const p = await product(); const env = await liveEnv(); await setSetting(env.DB, 'halt:engage_quote', '2026-12-14T00:00:00Z permission: x', 'x'); await setSetting(env.DB, 'engage_quote_retry_at', '2099-01-01T00:00:00Z', 'x');
+    const f = fx({ MYPOST1: graphErr(400, 100, 33) });
+    const a = await runEngage(env, NOW, makeDeps(f.fetch), p, 'live', TOKEN);
+    expect(a?.detail).toMatch(/^all_posts_unreadable/);
+    expect(await getSetting(env.DB, 'halt:engage_reply')).toBeNull();
+    expect(JSON.parse((await getSetting(env.DB, 'engage_last:reply'))!).result).toBe('all_posts_unreadable');
+  });
+  it('読めたが質問がない = 候補なし(no_candidates)。失敗とは区別', async () => {
+    const p = await product(); const env = await liveEnv(); await setSetting(env.DB, 'halt:engage_quote', '2026-12-14T00:00:00Z permission: x', 'x'); await setSetting(env.DB, 'engage_quote_retry_at', '2099-01-01T00:00:00Z', 'x');
+    const f = fx({ MYPOST1: { body: { data: [rep('R0', 'ありがとう！')] } } });
+    await runEngage(env, NOW, makeDeps(f.fetch), p, 'live', TOKEN);
+    expect(JSON.parse((await getSetting(env.DB, 'engage_last:reply'))!).result).toBe('no_candidates');
+    expect(await getSetting(env.DB, 'halt:engage_reply')).toBeNull();
+  });
+  it('認証・権限・レート・サーバー異常、subcode違いの400は、スキップせず停止を維持', async () => {
+    const cases: [string, any, RegExp, string][] = [
+      ['403 perm', graphErr(403, 10, null, 'Application does not have permission for this action'), /permission:/, 'halted_permission'],
+      ['401', graphErr(401, 190, null, 'token'), /permission:/, 'halted_permission'],
+      ['400 code190', graphErr(400, 190, null, 'Error validating access token: session expired'), /hard:|permission:/, ''],
+      ['429', graphErr(429, 4, null, 'rate limit'), /hard:/, 'failed'],
+      ['500', graphErr(500, 2, null, 'server'), /hard:/, 'failed'],
+      ['400 code100 subcodeなし', graphErr(400, 100, null, 'Invalid parameter'), /hard:/, 'failed'],
+    ];
+    for (const [name, err, haltRe, last] of cases) {
+      const p = await product(); const env = await liveEnv(); addPost(env, 'OLDER', '2026-12-13T00:00:00Z');
+      await setSetting(env.DB, 'halt:engage_quote', '2026-12-14T00:00:00Z permission: x', 'x'); await setSetting(env.DB, 'engage_quote_retry_at', '2099-01-01T00:00:00Z', 'x');
+      const f = fx({ OLDER: err, MYPOST1: { body: { data: [rep('R1', QQ)] } } }); // 新しい順: OLDER(異常) → MYPOST1(正常)
+      const a = await runEngage(env, NOW, makeDeps(f.fetch), p, 'live', TOKEN);
+      expect(a?.action, name).toBe('noop');
+      expect(await getSetting(env.DB, 'halt:engage_reply'), name).toMatch(haltRe);
+      if (last) expect(JSON.parse((await getSetting(env.DB, 'engage_last:reply'))!).result, name).toBe(last);
+      expect(posts(f), name).toHaveLength(0); // 続けて別の投稿を読んだり送信したりしない
+    }
+  });
+});
+void 0;
+
 describe('共通の禁止事項', () => {
   it('旧固定の6文(ID)・URL・DM・PR は、使えない', () => {
     expect(LEGACY_TEXT_IDS).toEqual(['q1', 'q2', 'q3', 'r1', 'r2', 'r3']);
