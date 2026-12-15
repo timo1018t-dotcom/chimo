@@ -191,6 +191,65 @@ describe('返信の読み取りエラーの区別', () => {
 });
 void 0;
 
+describe('引用(自分の投稿への、質問ではない公開の返信): 検索とは独立', () => {
+  const pub = (id: string, text: string, username = `fan${id}`, o: Record<string, unknown> = {}) => ({ id, text, username, permalink: `https://www.threads.com/@${username}/post/${id}`, timestamp: '2026-12-14T02:40:00+0000', ...o });
+  const RT = '順番待ちの画面で、更新を何度も押してしまった。ずっと待たされる';
+  it('検索が403でも、質問ではない公開の返信(メロジョイ関連で補足が作れる)を、ネイティブ引用する。1日1件・リンクなし・相手を特定しない', async () => {
+    const p = await product(); const env = await liveEnv();
+    const f = api({ searchStatus: 403, replies: [pub('P1', RT, 'someone_1'), pub('P2', RT + 'なあ', 'someone_2')] });
+    const a = await runEngage(env, NOW, makeDeps(f.fetch), p, 'live', TOKEN);
+    expect(a).toMatchObject({ action: 'posted', kind: 'quote', targetId: 'P1' });
+    const form = new URLSearchParams(posts(f)[0].body);
+    expect(form.get('quote_post_id')).toBe('P1');
+    expect(form.get('reply_to_id')).toBeNull();
+    expect(form.get('text')).not.toMatch(/https?:|someone|@|DM|PR/);
+    expect(form.get('text')).toMatch(/並び直し|合図/);
+    expect(await getSetting(env.DB, 'halt:engage_quote')).toMatch(/permission:/); // 検索の停止はそのまま
+    expect(await getSetting(env.DB, 'halt:engage_qreply')).toBeNull();            // この経路は止まらない
+    expect(log(env)[0].detail).toMatch(/^source=own_reply/);
+    // 1日1件: 同じ日の次の起動では、別の返信があっても引用しない
+    for (let i = 1; i <= 3; i++) await runEngage(env, new Date(NOW.getTime() + i * 3600_000), makeDeps(f.fetch, i + 1), p, 'live', TOKEN);
+    expect(log(env).filter((r) => r.kind === 'quote').length).toBe(1);
+  });
+  it('公開・引用可能の確認ができない(permalinkなし)・個人情報・悩み・批判・URL・メンション・質問は、引用しない', async () => {
+    const p = await product(); const env = await liveEnv();
+    const bad = [pub('B1', RT, 'u1', { permalink: undefined }), pub('B2', RT + '。電話番号は090-1234-5678です'), pub('B3', RT + '。もうつらいです'), pub('B4', RT + '。この店、詐欺では？'), pub('B5', RT + ' https://example.com'), pub('B6', RT + ' @someone どう思う'), pub('B7', RT + '。解決しました'), pub('B8', '順番待ちの画面で更新を押しても大丈夫ですか？')];
+    const f = api({ searchStatus: 403, replies: bad });
+    const a = await runEngage(env, NOW, makeDeps(f.fetch), p, 'live', TOKEN);
+    expect(posts(f).filter((c) => /quote_post_id/.test(c.body))).toHaveLength(0);
+    expect(a?.action === 'posted' ? (a as any).kind : 'noop').not.toBe('quote');
+    const q = JSON.parse((await getSetting(env.DB, 'engage_last:quote_reply'))!);
+    expect(q.result).toBe('no_candidates');
+    expect(q.detail).toMatch(/not_confirmed_public/);
+  });
+  it('質問は返信が担当し、引用と重複しない(同じ返信に2回反応しない)。同じ人は7日あける', async () => {
+    const p = await product(); const env = await liveEnv();
+    env.DB.raw.prepare("INSERT INTO engage_log (created_at, product_id, mode, kind, target_id, target_author, text_id, text, status, detail) VALUES (?, ?, 'live', 'reply', 'OLD', 'fan_old', 't', 'x', 'posted', 'x')").run(new Date(NOW.getTime() - 2 * 86400_000).toISOString(), p.id);
+    const f = api({ searchStatus: 403, replies: [pub('Q1', QQ, 'asker_1'), pub('O1', RT, 'fan_old')] });
+    const a = await runEngage(env, NOW, makeDeps(f.fetch), p, 'live', TOKEN);
+    expect(a).toMatchObject({ action: 'posted', kind: 'reply', targetId: 'Q1' }); // 質問は返信
+    for (let i = 1; i <= 3; i++) await runEngage(env, new Date(NOW.getTime() + i * 3600_000), makeDeps(f.fetch, i + 1), p, 'live', TOKEN);
+    const rows = log(env);
+    expect(rows.filter((r) => r.target_id === 'O1')).toHaveLength(0); // fan_old は2日前に反応済み → 7日あける
+    expect(rows.filter((r) => r.target_id === 'Q1')).toHaveLength(1);
+  });
+  it('この経路の権限エラーは、この経路だけ停止(検索・返信は影響なし)。12時間後に確かめ直す', async () => {
+    const p = await product(); const env = await liveEnv();
+    const f = api({ hits: [], repliesStatus: 403 });
+    await runEngage(env, NOW, makeDeps(f.fetch), p, 'live', TOKEN);
+    expect(await getSetting(env.DB, 'halt:engage_qreply')).toMatch(/permission:/);
+    expect(await getSetting(env.DB, 'halt:engage_quote')).toBeNull();
+    expect(await getSetting(env.DB, 'engage_qreply_retry_at')).toBeTruthy();
+  });
+  it('全体停止(halt:engage / halt:threads)が優先される', async () => {
+    const p = await product(); const env = await liveEnv();
+    await setSetting(env.DB, 'halt:engage', 'x', 'x');
+    const f = api({ searchStatus: 403, replies: [pub('P1', RT)] });
+    expect(await runEngage(env, NOW, makeDeps(f.fetch), p, 'live', TOKEN)).toBeNull();
+    expect(posts(f)).toHaveLength(0);
+  });
+});
+
 describe('共通の禁止事項', () => {
   it('旧固定の6文(ID)・URL・DM・PR は、使えない', () => {
     expect(LEGACY_TEXT_IDS).toEqual(['q1', 'q2', 'q3', 'r1', 'r2', 'r3']);

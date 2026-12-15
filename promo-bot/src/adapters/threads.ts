@@ -86,9 +86,11 @@ export async function refreshThreadsToken(token: string, deps: Deps): Promise<{ 
   return { token: String(body.access_token), expiresInSec: Number(body.expires_in) || 60 * 86400 };
 }
 
-export interface ThreadsReply { id: string; text?: string; username?: string; timestamp?: string }
+export interface ThreadsReply { id: string; text?: string; username?: string; timestamp?: string; permalink?: string }
+/** 返信の取得で使う項目。permalink は、公開ユーザーの返信にだけ付く(公開の確認に使う)。 */
+export const REPLY_FIELDS = 'id,text,username,timestamp,permalink';
 /** 自分の投稿への返信(直接の返信)の一覧。要: threads_read_replies 等の権限(未承認だと 403)。 */
 export async function fetchRepliesTo(token: string, mediaId: string, deps: Deps): Promise<ThreadsReply[]> {
-  const body = await graph(deps, `${THREADS_BASE}/${mediaId}/replies?fields=id,text,username,timestamp&limit=25&access_token=${encodeURIComponent(token)}`, { method: 'GET' }, token);
+  const body = await graph(deps, `${THREADS_BASE}/${mediaId}/replies?fields=${REPLY_FIELDS}&limit=25&access_token=${encodeURIComponent(token)}`, { method: 'GET' }, token);
   return Array.isArray(body.data) ? (body.data as ThreadsReply[]) : [];
 }
