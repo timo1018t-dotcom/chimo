@@ -258,7 +258,9 @@ async function tryReply(c: Ctx): Promise<EngageAction | null> {
       const msg = String((e as Error)?.message ?? e).split(token).join('***').slice(0, 300);
       if (isUnreadableObject(msg)) { // その投稿だけ記録して、次の投稿へ(権限エラーとは扱わない)
         unreadable++;
-        await logEvent(env.DB, 'info', 'engage_post_skipped', `engage_reply: post=${m.remote_id.slice(0, 4)}… 読めない投稿(400/100/33)`, now.toISOString());
+        const note = `engage_reply: post=${m.remote_id.slice(0, 4)}… 読めない投稿(400/100/33)`;
+        const dup = await env.DB.prepare("SELECT 1 AS x FROM event_log WHERE kind = 'engage_post_skipped' AND detail = ? AND created_at >= ?").bind(note, new Date(now.getTime() - 24 * 3600_000).toISOString()).first(); // 同じ投稿の記録は、1日1回だけ
+        if (!dup) await logEvent(env.DB, 'info', 'engage_post_skipped', note, now.toISOString());
         continue;
       }
       if (isPermissionError(msg)) { await onPermissionError(env, 'engage_reply', now, msg); return { ...base, action: 'noop', detail: `permission: ${msg}` }; }

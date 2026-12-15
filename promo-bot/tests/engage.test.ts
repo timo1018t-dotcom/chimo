@@ -152,6 +152,9 @@ describe('返信の読み取りエラーの区別', () => {
     expect(await getSetting(env.DB, 'halt:engage_reply')).toBeNull();
     expect(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM event_log WHERE kind = 'engage_post_skipped'").get().n).toBe(1);
     expect(JSON.parse((await getSetting(env.DB, 'engage_last:reply'))!).result).toBe('posted');
+    // 続けて起動しても、同じ投稿の記録は1日1回だけ(ログを増やさない)
+    for (let i = 1; i <= 3; i++) { env.DB.raw.prepare("DELETE FROM engage_log").run(); await runEngage(env, new Date(NOW.getTime() + i * 60_000), makeDeps(fx({ GONE: graphErr(400, 100, 33), OLDER: { body: { data: [] } } }).fetch, i), p, 'live', TOKEN); }
+    expect(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM event_log WHERE kind = 'engage_post_skipped'").get().n).toBe(1);
   });
   it('全部読めない投稿なら all_posts_unreadable(失敗でも候補なしでもない)。停止しない', async () => {
     const p = await product(); const env = await liveEnv(); await setSetting(env.DB, 'halt:engage_quote', '2026-12-14T00:00:00Z permission: x', 'x'); await setSetting(env.DB, 'engage_quote_retry_at', '2099-01-01T00:00:00Z', 'x');
