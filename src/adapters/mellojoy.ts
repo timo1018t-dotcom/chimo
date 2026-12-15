@@ -46,10 +46,11 @@ export const RELOAD_POLICY: ReloadPolicy = { windowMs: 120_000, intervalMs: 2_00
  */
 // v1.5.3: 一覧ページだけを、0.2秒ごとに(前の返事を待たずに。同時に3本まで)読む。データ版は読まない(所有者の指示)
 /**
- * 高速モード(v1.6.0・所有者の指示 12-14): 販売開始の6秒後(12:00:06)から、0.4秒ごとに一覧を読む(同時に3本まで)。
+ * 高速モード(v1.6.0・所有者の指示 12-14): 販売開始の5秒後(12:00:05。v1.6.2 で6秒後から変更・所有者の指示 12-15)から、0.4秒ごとに一覧を読む(同時に3本まで)。
+ * 止まったあとに開始し直したときは待たない(controller.runFastPath)。
  * 12-14 は 0.2秒ごと+12時ちょうどのカートリンクで、お店から制限(429)を受けた。商品が一覧に出るのは毎日約8秒後。
  */
-export const FAST_POLICY: FastPathPolicy = { windowMs: 20_000, intervalMs: 400, maxInFlight: 3, startDelayMs: 6_000 };
+export const FAST_POLICY: FastPathPolicy = { windowMs: 20_000, intervalMs: 400, maxInFlight: 3, startDelayMs: 5_000 };
 
 const SOLD_OUT = /sold\s*out|out\s*of\s*stock|売り切れ|売切|在庫切れ|品切れ|完売/i;
 const EMPTY_CART = /カートは(?:現在)?空|カートに商品がありません|cart\s+is\s+(?:currently\s+)?empty/i;

@@ -12,7 +12,7 @@ const ORIGIN = 'https://www.mellojoyjapan.com';
 /** v1.5.2 までの読み方(前の確認が終わってから、0.3秒おき。同時に1つ)。個々の流れのテストはこれで確かめ、重ねて読む動きは別に確かめる */
 const SEQ = { ...FAST_POLICY, intervalMs: 300, maxInFlight: 1, startDelayMs: 0 };
 // 販売開始の記録は、ちょうどの分から30秒ずらす(Controller は「開始し直し」とみなし、確認を遅らせない)。
-// 遅らせる動き(12:00:06 から)は、下の「確認の開始」のテストで確かめる
+// 遅らせる動き(12:00:05 から)は、下の「確認の開始」のテストで確かめる
 const SALE = new Date('2026-12-05T03:00:30Z').getTime();
 const PRODUCT: Product = { ...LIVE_PRODUCT, url: `${ORIGIN}/`, name: '大福', maxPrice: null, quantity: 1, titleKeyword: '大福', optionKeywords: [] };
 
@@ -1065,12 +1065,12 @@ describe('高速モード: 一覧ページを0.2秒ごとに、返事を待た�
     return out;
   }
 
-  it('販売開始の6秒後(12:00:06)まで何も読まず、そこから返事(0.45秒)を待たずに、0.4秒ごとに次を読み始める。同時に3本まで', async () => {
+  it('販売開始の5秒後(12:00:05)まで何も読まず、そこから返事(0.45秒)を待たずに、0.4秒ごとに次を読み始める。同時に3本まで', async () => {
     const r = timedRig((u) => (u.startsWith(LIST) ? html(cardPage(null)) : json({}, 404)));
     const res = await runTimed(runFast({ ...PRODUCT, url: LIST }, SALE, { ...FAST_POLICY, windowMs: 8000 }, r.deps));
     expect(res.status).toBe('timeout');
     const lists = r.calls.filter((c) => c.url.startsWith(LIST)).map((c) => c.at);
-    expect(lists.slice(0, 3)).toEqual([6000, 6400, 6800]);
+    expect(lists.slice(0, 3)).toEqual([5000, 5400, 5800]);
     expect(r.maxInflight()).toBeLessThanOrEqual(3);
     expect(r.calls.some((c) => c.url.includes('products.json'))).toBe(false); // データ版は読まない(呼び出し側の設定で off。ここでは jsonListing を渡していない)
   });
@@ -1094,13 +1094,13 @@ describe('高速モード: 一覧ページを0.2秒ごとに、返事を待た�
     expect(at).toBeLessThanOrEqual(APPEAR + 450 + 450);
   });
 
-  it('販売開始から20秒までに読むのは約35回(12:00:06 から 0.4秒ごと。以前の約100回の3分の1)。それ以上は増えない', async () => {
+  it('販売開始から20秒までに読むのは約38回(12:00:05 から 0.4秒ごと。0.2秒ごとだった頃の約100回の4割弱)。それ以上は増えない', async () => {
     const r = timedRig((u) => (u.startsWith(LIST) ? html(cardPage(null)) : json({}, 404)));
     const res = await runTimed(runFast({ ...PRODUCT, url: LIST }, SALE, FAST_POLICY, r.deps));
     expect(res.status).toBe('timeout');
     const n = r.calls.filter((c) => c.url.startsWith(LIST)).length;
-    expect(n).toBeGreaterThanOrEqual(33);
-    expect(n).toBeLessThanOrEqual(37);
+    expect(n).toBeGreaterThanOrEqual(36);
+    expect(n).toBeLessThanOrEqual(40);
   });
 
   it('アクセス制限(429)が返ったら、止まり、新しい読み込みは始めない', async () => {

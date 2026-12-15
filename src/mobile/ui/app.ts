@@ -29,6 +29,7 @@ interface ItemRow {
 }
 
 export const CHANGELOG = [
+  { v: '1.6.2', note: 'お店の確認を、販売開始の5秒後(12:00:05)からにした(これまでは6秒後。止まったあとに開始し直したときは、これまでどおり待たない)。閉じたときの右下のボタンを、指(マウス)で上下左右どこへでも動かせるようにした(位置は覚えておく。軽く触れただけでは動かない)。' },
   { v: '1.6.1', note: 'チェックアウトの順番待ち(待機列)を、決済の画面と区別して知らせる。ログに商品ごとの状態(買える・売り切れ・未陳列・在庫不明)と予定の販売開始時刻を残す。お店からアクセスを制限されたあとは1分間開始できない。' },
   { v: '1.6.0', note: '有料版: 商品は、どの行も同じ「プルダウン+個数」で選ぶ(10個まで)。一覧に出た商品のうち買えるものを、まとめて1つのチェックアウトへ(売り切れは入れない)。12時ちょうどのカートリンクはやめ、確認は販売開始の6秒後から0.4秒ごと。' },
   { v: '1.5.10', note: '有料版: 商品名をプルダウンで選ぶと、URL の欄にその商品のカートリンクが自動で入る(入力の手間を省く)。選んでいる途中に画面が作り直されて選べないことがあったのを修正。' },
@@ -97,6 +98,15 @@ export interface AppHandle {
 interface UiPrefs {
   expanded: boolean;
   tutorialDone: boolean;
+  /** 閉じたときのボタンの位置(動かせる範囲に対する割合 0〜1。左上が 0,0)。無ければ右下(v1.6.2) */
+  pos?: { rx: number; ry: number };
+}
+
+/** 保存してあるボタンの位置が正しい形か(壊れていれば使わない = 右下) */
+export function validPillPos(p: unknown): { rx: number; ry: number } | undefined {
+  const o = p as { rx?: unknown; ry?: unknown } | null | undefined;
+  if (!o || typeof o.rx !== 'number' || typeof o.ry !== 'number' || !Number.isFinite(o.rx) || !Number.isFinite(o.ry)) return undefined;
+  return { rx: Math.min(1, Math.max(0, o.rx)), ry: Math.min(1, Math.max(0, o.ry)) };
 }
 
 export async function mountApp(d: AppDeps): Promise<AppHandle> {
@@ -206,6 +216,93 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   const q = <T extends HTMLElement = HTMLElement>(id: string): T | null => layer.querySelector(`[data-testid="${id}"]`);
   const on = (id: string, ev: string, fn: (e: Event) => void) => q(id)?.addEventListener(ev, fn);
 
+  // ---------------------------------------------------------------- 閉じたときのボタン(上下左右に動かせる。v1.6.2)
+  // 位置は「動かせる範囲に対する割合」で覚える(画面の回転・大きさが変わっても、同じあたりに出て、画面からはみ出さない)。
+  // 端には吸い寄せない。8px 以上動かしたときだけドラッグとみなし、そのときは開かない(軽く触れて開く、とは区別する)。
+  const PILL_MARGIN = 8;
+  const DRAG_START_PX = 8;
+  /** 押している指(マウス)。押している間・動かしている間は、画面を作り直さない(ボタンが消えないように) */
+  let press: { id: number; el: HTMLElement; sx: number; sy: number; sl: number; st: number; moved: boolean; at: number } | null = null;
+  let suppressClick = false;
+  let renderPending = false;
+  const viewSize = () => ({ w: win.innerWidth || doc.documentElement.clientWidth, h: win.innerHeight || doc.documentElement.clientHeight });
+  const clampN = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+  /** 自由な位置に置く準備(右下の既定の置き方をやめる) */
+  function freePill(el: HTMLElement): void {
+    el.style.position = 'fixed';
+    el.style.margin = '0';
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+  }
+  /** 保存してある位置に置く。無ければ、これまでどおり右下(CSS のまま) */
+  function placePill(el: HTMLElement): void {
+    const pos = validPillPos(prefs.pos);
+    if (!pos) return;
+    freePill(el);
+    const { w, h } = viewSize();
+    const maxL = w - el.offsetWidth - PILL_MARGIN;
+    const maxT = h - el.offsetHeight - PILL_MARGIN;
+    el.style.left = `${Math.round(clampN(PILL_MARGIN + pos.rx * (maxL - PILL_MARGIN), PILL_MARGIN, maxL))}px`;
+    el.style.top = `${Math.round(clampN(PILL_MARGIN + pos.ry * (maxT - PILL_MARGIN), PILL_MARGIN, maxT))}px`;
+  }
+  function onPillDown(e: PointerEvent): void {
+    if (press && Date.now() - press.at < 10_000) return; // 2本目の指は無視する
+    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    // 新しく触れた: 前のドラッグの「開かない」は、ここで終わり(ドラッグの直後に、すぐ触れても開く)
+    suppressClick = false;
+    const el = e.currentTarget as HTMLElement;
+    const r = el.getBoundingClientRect();
+    press = { id: e.pointerId, el, sx: e.clientX, sy: e.clientY, sl: r.left, st: r.top, moved: false, at: Date.now() };
+  }
+  function onPillMove(e: PointerEvent): void {
+    const p = press;
+    if (!p || e.pointerId !== p.id) return;
+    const dx = e.clientX - p.sx;
+    const dy = e.clientY - p.sy;
+    if (!p.moved) {
+      if (Math.hypot(dx, dy) < DRAG_START_PX) return;
+      p.moved = true;
+      try {
+        p.el.setPointerCapture(e.pointerId);
+      } catch {
+        /* 使えなくても、画面全体で動きを受けているので動かせる */
+      }
+      freePill(p.el);
+    }
+    if (e.cancelable) e.preventDefault();
+    const { w, h } = viewSize();
+    p.el.style.left = `${Math.round(clampN(p.sl + dx, PILL_MARGIN, w - p.el.offsetWidth - PILL_MARGIN))}px`;
+    p.el.style.top = `${Math.round(clampN(p.st + dy, PILL_MARGIN, h - p.el.offsetHeight - PILL_MARGIN))}px`;
+  }
+  function onPillUp(e: PointerEvent): void {
+    const p = press;
+    if (!p || e.pointerId !== p.id) return;
+    press = null;
+    if (p.moved) {
+      // 動かしたあとの「クリック」では開かない
+      suppressClick = true;
+      setTimeout(() => (suppressClick = false), 400);
+      const { w, h } = viewSize();
+      const r = p.el.getBoundingClientRect();
+      const spanL = w - r.width - 2 * PILL_MARGIN;
+      const spanT = h - r.height - 2 * PILL_MARGIN;
+      prefs = { ...prefs, pos: { rx: spanL > 0 ? clampN((r.left - PILL_MARGIN) / spanL, 0, 1) : 1, ry: spanT > 0 ? clampN((r.top - PILL_MARGIN) / spanT, 0, 1) : 1 } };
+      void savePrefs();
+    }
+    if (renderPending) {
+      renderPending = false;
+      // 離したあとの「クリック」が届いてから作り直す(先に作り直すと、軽く触れて開く操作が消える。
+      // 指で触れたときの click は、離してから少し遅れて届くことがあるため、触れただけのときは 0.5秒待つ)
+      setTimeout(() => render(), p.moved ? 0 : 500);
+    }
+  }
+  /** 画面の回転・大きさの変化: 覚えている位置に置き直す(はみ出さないように) */
+  function onViewportChange(): void {
+    if (press?.moved) return;
+    const el = q('expand');
+    if (el) placePill(el);
+  }
+
   // ---------------------------------------------------------------- 状態の読み込み
   async function refresh(force = false) {
     const res = await rt.call<AppState>({ t: 'state' });
@@ -252,6 +349,12 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     if ((screen === 'settings' || isLocked()) && (root.activeElement instanceof HTMLInputElement || root.activeElement instanceof HTMLTextAreaElement || root.activeElement instanceof HTMLSelectElement)) return;
     // 設定画面で、打ちかけの内容があるときは、作り直す前に覚えておく(作り直しで、入力が消えないように)
     if (screen === 'settings' && settingsDirty) captureSettingsDraft();
+    // ボタンを押している・動かしている間は作り直さない(離したあとで作り直す)
+    if (press && Date.now() - press.at < 10_000) {
+      renderPending = true;
+      return;
+    }
+    press = null;
     const s = state;
     const locked = isLocked();
     const v: StatusView = locked && !hasFreeTier ? { key: 'unset', label: '未認証', tone: 'orange', detail: 'ライセンス認証が必要です。' } : view();
@@ -268,7 +371,16 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
         'beforeend',
         `<div class="wrap"><button class="pill" data-testid="expand" aria-label="${esc(PROFILE.appTitle)} を開く"><span>${esc(PROFILE.appTitle)}</span><span class="badge ${v.tone}" style="padding:2px 8px;font-size:12px" data-testid="pill-status">${esc(v.label)}</span>${activeProgress() ? `<span class="pill-progress" data-testid="pill-progress">${esc(activeProgress()!.short)}</span>` : ''}</button></div>`,
       );
+      const pillEl = q('expand');
+      if (pillEl) {
+        placePill(pillEl);
+        pillEl.addEventListener('pointerdown', onPillDown);
+      }
       on('expand', 'click', async () => {
+        if (suppressClick) {
+          suppressClick = false;
+          return;
+        }
         prefs = { ...prefs, expanded: true };
         await savePrefs();
         render();
@@ -1261,6 +1373,11 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   win.addEventListener('pageshow', onVisibility);
   win.addEventListener('offline', onOffline);
   win.addEventListener('online', onOnline);
+  win.addEventListener('pointermove', onPillMove, { passive: false });
+  win.addEventListener('pointerup', onPillUp);
+  win.addEventListener('pointercancel', onPillUp);
+  win.addEventListener('resize', onViewportChange);
+  win.addEventListener('orientationchange', onViewportChange);
 
   // ---------------------------------------------------------------- 起動
   if (license) lic = await license.status();
@@ -1344,6 +1461,11 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       win.removeEventListener('pageshow', onVisibility);
       win.removeEventListener('offline', onOffline);
       win.removeEventListener('online', onOnline);
+      win.removeEventListener('pointermove', onPillMove);
+      win.removeEventListener('pointerup', onPillUp);
+      win.removeEventListener('pointercancel', onPillUp);
+      win.removeEventListener('resize', onViewportChange);
+      win.removeEventListener('orientationchange', onViewportChange);
       host.remove();
     },
   };
