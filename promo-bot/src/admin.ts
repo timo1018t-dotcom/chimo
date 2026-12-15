@@ -83,12 +83,12 @@ export async function handleRequest(req: Request, env: Env, deps: Deps = default
       const cfg = p.engage;
       const texts = cfg ? await Promise.all([...cfg.library.tips, ...cfg.library.acks].map(async (t) => ({ id: t.id, approved: await isEngageApproved(t) }))) : [];
       const recent = await env.DB.prepare('SELECT created_at, mode, kind, target_id, target_author, text_id, status, detail FROM engage_log WHERE product_id = ? ORDER BY id DESC LIMIT 15').bind(p.id).all();
-      out.push({ product: p.id, enabled: !!cfg?.enabled, live_switch: env.ENGAGE_LIVE === 'true', halted: await engageHalt(env), last_run: { quote: await getSetting(env.DB, 'engage_last:quote'), reply: await getSetting(env.DB, 'engage_last:reply') }, quote_halt: await getSetting(env.DB, 'halt:engage_quote'), reply_halt: await getSetting(env.DB, 'halt:engage_reply'), config: cfg ? { queries: cfg.queries, maxPerDay: cfg.maxPerDay, minIntervalHours: cfg.minIntervalHours, windows: cfg.windows } : null, texts, recent: recent.results });
+      out.push({ product: p.id, enabled: !!cfg?.enabled, live_switch: env.ENGAGE_LIVE === 'true', halted: await engageHalt(env), last_run: { quote_reply: await getSetting(env.DB, 'engage_last:quote_reply'), quote: await getSetting(env.DB, 'engage_last:quote'), reply: await getSetting(env.DB, 'engage_last:reply') }, quote_reply_halt: await getSetting(env.DB, 'halt:engage_qreply'), quote_halt: await getSetting(env.DB, 'halt:engage_quote'), reply_halt: await getSetting(env.DB, 'halt:engage_reply'), config: cfg ? { queries: cfg.queries, maxPerDay: cfg.maxPerDay, minIntervalHours: cfg.minIntervalHours, windows: cfg.windows } : null, texts, recent: recent.results });
     }
     return json(out);
   }
   if (req.method === 'POST' && path === '/engage/halt') { await setSetting(env.DB, 'halt:engage', `${nowIso} 手動停止`, nowIso); await logEvent(env.DB, 'warn', 'engage_halted', '手動停止', nowIso); return json({ ok: true, halted: 'engage' }); }
-  if (req.method === 'POST' && path === '/engage/resume') { for (const k of ['halt:engage', 'halt:engage_quote', 'halt:engage_reply', 'engage_quote_retry_at', 'engage_reply_retry_at']) await deleteSetting(env.DB, k); await logEvent(env.DB, 'info', 'resumed', 'engage', nowIso); return json({ ok: true, resumed: 'engage' }); }
+  if (req.method === 'POST' && path === '/engage/resume') { for (const k of ['halt:engage', 'halt:engage_quote', 'halt:engage_reply', 'halt:engage_qreply', 'engage_quote_retry_at', 'engage_reply_retry_at', 'engage_qreply_retry_at']) await deleteSetting(env.DB, k); await logEvent(env.DB, 'info', 'resumed', 'engage', nowIso); return json({ ok: true, resumed: 'engage' }); }
   // 読み取り専用: 現行の Threads トークンが、期待するアカウント(mewmewcaat)のものかだけを確かめる(公式 /me?fields=id,username)。トークン・ID・ユーザー名そのものは返さない。
   if (req.method === 'GET' && path === '/whoami') return json(await whoami(env, deps));
   // 読み取り専用の実API確認: 直近の送信済み(投稿済み)の各1件について、成果の数字が取れるかだけを調べる。投稿・保存・設定の変更はしない。トークンは返さない。

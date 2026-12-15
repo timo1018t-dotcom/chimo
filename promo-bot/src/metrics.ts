@@ -5,7 +5,7 @@
 //  - 売上・購入数の推測はしない(測れない。note の売上や、クリックの先の行動は、この BOT からは見えない)。
 //  - 配分(weight)は、切り口ごとの「反応率」(反応 ÷ 表示)を、全体の平均と比べ、半分だけ反映する(0.5〜1.5倍)。
 import type { Deps, Env, Platform, ProductConfig } from './types.ts';
-import { THREADS_BASE } from './adapters/threads.ts';
+import { REPLY_FIELDS, THREADS_BASE } from './adapters/threads.ts';
 import { listBufferPosts } from './reconcile.ts';
 import { getSetting, logEvent, setSetting, deleteSetting } from './store.ts';
 import { jstDateString, JST_OFFSET_MS } from './text.ts';
@@ -170,7 +170,7 @@ export async function probeMetrics(env: Env, deps: Deps): Promise<Record<string,
     const cap: Record<string, unknown> = { me_http: me.http };
     const probe = async (name: string, url: string) => { try { const r = await deps.fetch(url, { method: 'GET', signal: AbortSignal.timeout(10_000) }); const b: any = await r.json().catch(() => null); cap[name] = r.status === 200 && !b?.error ? { ok: true, http: 200 } : { ok: false, http: r.status, code: b?.error?.code ?? null, message: String(b?.error?.message ?? '').split(token).join('***').slice(0, 160) }; } catch (e) { cap[name] = { ok: false, http: 0, message: 'network' }; } };
     const enc = encodeURIComponent(token);
-    if (t) await probe('replies_read_on_own_post', `${THREADS_BASE}/${t.remote_id}/replies?fields=id&access_token=${enc}`);
+    if (t) await probe('replies_read_on_own_post', `${THREADS_BASE}/${t.remote_id}/replies?fields=${REPLY_FIELDS}&limit=1&access_token=${enc}`);
     // 検索: 他人の公開投稿が取れるか(件数と「自分以外の投稿の件数」だけ返す。本文・ユーザー名は返さない)
     try {
       const r = await deps.fetch(`${THREADS_BASE}/keyword_search?q=${encodeURIComponent('メロジョイ')}&search_type=RECENT&fields=id,username&limit=25&access_token=${enc}`, { method: 'GET', signal: AbortSignal.timeout(10_000) });

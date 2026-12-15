@@ -7,7 +7,7 @@
 import { approvalHash } from './bank.ts';
 import { compose, analyze, type EngageAck, type EngageTip, type Composition } from './engageCompose.ts';
 import { lintPost } from './lint.ts';
-import { fetchRepliesTo, fetchThreadsUsername, publishThreads, searchThreads, type ThreadsSearchHit } from './adapters/threads.ts';
+import { fetchRepliesTo, fetchThreadsUsername, publishThreads, searchThreads, type ThreadsReply, type ThreadsSearchHit } from './adapters/threads.ts';
 import { deleteSetting, getSetting, logEvent, setSetting } from './store.ts';
 import { jstDateString, jstMidnightUtcMs, JST_OFFSET_MS } from './text.ts';
 import type { Deps, Env, Mode, ProductConfig } from './types.ts';
@@ -15,6 +15,9 @@ import type { Deps, Env, Mode, ProductConfig } from './types.ts';
 export const ENGAGE_HARD_MAX_PER_DAY = 5;
 export const ENGAGE_HARD_MAX_QUOTE = 2;
 export const ENGAGE_HARD_MAX_REPLY = 3;
+/** 自分の投稿への「質問ではない公開の返信」の引用は、1日1件まで(引用の上限2・合計5の内数)。 */
+export const ENGAGE_HARD_MAX_QUOTE_REPLY = 1;
+type EKey = 'engage_quote' | 'engage_reply' | 'engage_qreply';
 export const AUTHOR_COOLDOWN_DAYS = 7;
 export const CONTEXT_SIMILARITY_MAX = 0.3;
 export const PERMISSION_RETRY_MS = 12 * 3600_000;
@@ -75,25 +78,25 @@ export async function composeFor(c: { env: Env; product: ProductConfig; mode: Mo
 export const isUnreadableObject = (msg: string) => /threads_http_400/.test(msg) && /code 100\b/.test(msg) && /subcode 33\b/.test(msg);
 const isPermissionError = (msg: string) => /threads_http_(401|403)|permission|code 10\b|code 200\b/i.test(msg);
 
-async function gate(env: Env, key: 'engage_quote' | 'engage_reply', now: Date): Promise<boolean> {
+async function gate(env: Env, key: EKey, now: Date): Promise<boolean> {
   const h = await getSetting(env.DB, `halt:${key}`);
   if (!h) return true;
   if (/ permission:/.test(h)) { const r = await getSetting(env.DB, `${key}_retry_at`); return !!r && Date.parse(r) <= now.getTime(); } // 権限の不足は、時間をおいて確かめ直す
   return false;
 }
-async function onPermissionError(env: Env, key: 'engage_quote' | 'engage_reply', now: Date, msg: string): Promise<void> {
+async function onPermissionError(env: Env, key: EKey, now: Date, msg: string): Promise<void> {
   const nowIso = now.toISOString();
   const had = await getSetting(env.DB, `halt:${key}`);
   await setSetting(env.DB, `halt:${key}`, `${nowIso} permission: ${msg}`.slice(0, 300), nowIso);
   await setSetting(env.DB, `${key}_retry_at`, new Date(now.getTime() + PERMISSION_RETRY_MS).toISOString(), nowIso);
   if (!had) await logEvent(env.DB, 'warn', 'engage_permission_missing', `${key}: ${msg}(この機能だけ送信停止。12時間ごとに確かめ直す)`.slice(0, 300), nowIso);
 }
-async function onRecovered(env: Env, key: 'engage_quote' | 'engage_reply', nowIso: string): Promise<void> {
+async function onRecovered(env: Env, key: EKey, nowIso: string): Promise<void> {
   if (await getSetting(env.DB, `halt:${key}`)) { await deleteSetting(env.DB, `halt:${key}`); await deleteSetting(env.DB, `${key}_retry_at`); await logEvent(env.DB, 'info', 'resumed', key, nowIso); }
 }
 
 /** 直近の実行結果(候補なし・失敗・停止・送信を区別して残す)。 */
-async function recordLast(env: Env, key: 'quote' | 'reply', now: Date, a: EngageAction | null): Promise<void> {
+async function recordLast(env: Env, key: 'quote' | 'reply' | 'quote_reply', now: Date, a: EngageAction | null): Promise<void> {
   if (!a) return;
   const d = a.detail ?? '';
   const result = a.action === 'posted' ? 'posted' : a.action === 'failed' ? 'failed' : /^permission:/.test(d) ? 'halted_permission' : /^(replies_error|search_error)/.test(d) ? 'failed' : /^all_posts_unreadable/.test(d) ? 'all_posts_unreadable' : /^no_target/.test(d) ? 'no_candidates' : a.action;
@@ -120,17 +123,24 @@ export async function runEngage(env: Env, now: Date, deps: Deps, product: Produc
   const ctx = { env, now, deps, product, token, mode, own, cfg };
   // 2つの機能は独立。片方が止まっていても、もう片方は動く。
   let qa: EngageAction | null = null;
-  if (nQ < Math.min(cfg.maxQuotePerDay ?? ENGAGE_HARD_MAX_QUOTE, ENGAGE_HARD_MAX_QUOTE) && (await gate(env, 'engage_quote', now))) {
+  const quoteCap = Math.min(cfg.maxQuotePerDay ?? ENGAGE_HARD_MAX_QUOTE, ENGAGE_HARD_MAX_QUOTE);
+  if (nQ < quoteCap && (await gate(env, 'engage_quote', now))) {
     qa = await tryQuote(ctx); await recordLast(env, 'quote', now, qa); if (qa && qa.action !== 'noop') return qa;
+  }
+  // 検索(キーワード)とは独立: 自分の投稿への「質問ではない公開の返信」を引用する経路(1日1件)。検索が403でも止まらない。
+  const nQR = (await env.DB.prepare("SELECT COUNT(*) AS n FROM engage_log WHERE product_id = ? AND mode = ? AND kind = 'quote' AND detail LIKE 'source=own_reply%' AND created_at >= ?").bind(product.id, mode, dayStartIso).first<{ n: number }>())?.n ?? 0;
+  if (nQ < quoteCap && nQR < ENGAGE_HARD_MAX_QUOTE_REPLY && (await gate(env, 'engage_qreply', now))) {
+    const qra = await tryQuoteReply(ctx); await recordLast(env, 'quote_reply', now, qra); if (qra && qra.action !== 'noop') return qra;
+    qa = qa ?? qra;
   }
   if (nR < Math.min(cfg.maxReplyPerDay ?? ENGAGE_HARD_MAX_REPLY, ENGAGE_HARD_MAX_REPLY) && (await gate(env, 'engage_reply', now))) { const ra = await tryReply(ctx); await recordLast(env, 'reply', now, ra); return ra && ra.action !== 'noop' ? ra : (qa ?? ra); }
   return qa;
 }
 
-type Ctx = { env: Env; now: Date; deps: Deps; product: ProductConfig; token: string; mode: Mode; own: string | null; cfg: NonNullable<ProductConfig['engage']> };
+type Ctx = { cache?: Map<string, Promise<ThreadsReply[]>>; env: Env; now: Date; deps: Deps; product: ProductConfig; token: string; mode: Mode; own: string | null; cfg: NonNullable<ProductConfig['engage']> };
 
 type Chosen = { id: string; text: string };
-async function claimAndPost(c: Ctx, key: 'engage_quote' | 'engage_reply', kind: 'quote' | 'reply', targetId: string, author: string | undefined, url: string | undefined, t: Chosen, detail: string): Promise<EngageAction> {
+async function claimAndPost(c: Ctx, key: EKey, kind: 'quote' | 'reply', targetId: string, author: string | undefined, url: string | undefined, t: Chosen, detail: string): Promise<EngageAction> {
   const { env, now, deps, product, token, mode } = c; const nowIso = now.toISOString(); const base = { productId: product.id };
   const ins = await env.DB.prepare('INSERT OR IGNORE INTO engage_log (created_at, product_id, mode, kind, target_id, target_author, target_url, text_id, text, status, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(nowIso, product.id, mode, kind, targetId, author ?? null, url ?? null, t.id, t.text, mode === 'live' ? 'posting' : 'planned', detail).run();
@@ -186,6 +196,56 @@ async function tryQuote(c: Ctx): Promise<EngageAction | null> {
   return { ...base, action: 'noop', detail: `no_target ${JSON.stringify(rej)}` };
 }
 
+/** 同じ起動の中では、同じ投稿の返信を1回だけ読む(返信と引用で共有)。 */
+function readReplies(c: Ctx, postId: string): Promise<ThreadsReply[]> {
+  c.cache ??= new Map();
+  let p = c.cache.get(postId);
+  if (!p) { p = fetchRepliesTo(c.token, postId, c.deps); c.cache.set(postId, p); }
+  return p;
+}
+
+/** 引用してはいけない返信: 個人情報・個人的な悩み・批判や攻撃・URL/メンション/連絡先。ここに当たるものは、補足が作れても引用しない。 */
+export const QUOTE_REPLY_EXCLUDE = /https?:\/\/|@\w|[\w.+-]+@[\w-]+\.\w|\d{2,4}-\d{2,4}-\d{3,4}|住所|電話|メール|LINE|ライン|DM|口座|クレカ|カード番号|病気|うつ|死にたい|悩み|つらい|辛い|苦しい|泣|失業|借金|詐欺|怪しい|違法|規約違反|クソ|くそ|ひどい|酷い|最悪|ふざけ|むかつく|ムカつく|腹立|許せ|信用できない|不正|ずる|転売|儲|稼/;
+
+async function tryQuoteReply(c: Ctx): Promise<EngageAction | null> {
+  const { env, now, product, token, cfg } = c; const base = { productId: product.id };
+  const since = new Date(now.getTime() - 3 * 86400_000).toISOString();
+  const mine = (await env.DB.prepare("SELECT remote_id FROM post_log WHERE platform = 'threads' AND mode = 'live' AND status = 'posted' AND remote_id IS NOT NULL AND created_at >= ? ORDER BY id DESC LIMIT 3").bind(since).all<{ remote_id: string }>()).results ?? [];
+  const skipText = cfg.skipTextPatterns.flatMap((p) => { try { return [new RegExp(p, 'i')]; } catch { return []; } });
+  const rej: Record<string, number> = {};
+  let unreadable = 0, readable = 0;
+  for (const m of mine) {
+    let replies: ThreadsReply[];
+    try { replies = await readReplies(c, m.remote_id); } catch (e) {
+      const msg = String((e as Error)?.message ?? e).split(token).join('***').slice(0, 300);
+      if (isUnreadableObject(msg)) { unreadable++; continue; } // 読めない投稿は、返信側が記録する。ここも飛ばす
+      if (isPermissionError(msg)) { await onPermissionError(env, 'engage_qreply', now, msg); return { ...base, action: 'noop', detail: `permission: ${msg}` }; }
+      await setSetting(env.DB, 'halt:engage_qreply', `${now.toISOString()} hard: ${msg}`, now.toISOString());
+      await logEvent(env.DB, 'error', 'engage_halted', `engage_qreply: ${msg}`, now.toISOString());
+      return { ...base, action: 'noop', detail: `replies_error: ${msg}` };
+    }
+    readable++;
+    await onRecovered(env, 'engage_qreply', now.toISOString());
+    for (const r of replies) {
+      if (!r.id || !r.text) { rej.no_text = (rej.no_text ?? 0) + 1; continue; }
+      if (!r.permalink || !r.username) { rej.not_confirmed_public = (rej.not_confirmed_public ?? 0) + 1; continue; } // 公開ユーザーの返信にだけ付く → 公開・引用可能の確認ができないものは使わない
+      if (c.own && r.username.toLowerCase() === c.own.toLowerCase()) { rej.own = (rej.own ?? 0) + 1; continue; }
+      if (cfg.skipAuthors.some((a) => a.toLowerCase() === r.username!.toLowerCase())) { rej.skip_author = (rej.skip_author ?? 0) + 1; continue; }
+      const ts = r.timestamp ? Date.parse(r.timestamp) : NaN;
+      if (!Number.isFinite(ts) || now.getTime() - ts > 24 * 3600_000) { rej.old = (rej.old ?? 0) + 1; continue; }
+      if (QUOTE_REPLY_EXCLUDE.test(r.text) || skipText.some((re) => re.test(r.text!))) { rej.sensitive_or_critical = (rej.sensitive_or_critical ?? 0) + 1; continue; }
+      if (isDirectQuestion(r.text)) { rej.question_is_for_reply = (rej.question_is_for_reply ?? 0) + 1; continue; } // 質問は返信の担当。重複させない
+      if (await alreadyEngaged(c, r.id)) { rej.already_engaged = (rej.already_engaged ?? 0) + 1; continue; }
+      if (await recentlyEngaged(c, r.username)) { rej.author_cooldown = (rej.author_cooldown ?? 0) + 1; continue; }
+      const comp = await composeFor(c, 'quote', r.text);
+      if (!comp.ok) { const k = `no_context:${comp.reason}`; rej[k] = (rej[k] ?? 0) + 1; continue; }
+      return claimAndPost(c, 'engage_qreply', 'quote', r.id, r.username, r.permalink, { id: comp.tipId!, text: comp.text! }, `source=own_reply post=${m.remote_id.slice(0, 4)}…`);
+    }
+  }
+  if (mine.length && !readable) return { ...base, action: 'noop', detail: `all_posts_unreadable skipped=${unreadable}` };
+  return { ...base, action: 'noop', detail: `no_target ${JSON.stringify(rej)} skipped_unreadable=${unreadable}` };
+}
+
 async function tryReply(c: Ctx): Promise<EngageAction | null> {
   const { env, now, deps, product, token } = c; const base = { productId: product.id };
   const since = new Date(now.getTime() - 3 * 86400_000).toISOString();
@@ -194,7 +254,7 @@ async function tryReply(c: Ctx): Promise<EngageAction | null> {
   let unreadable = 0, readable = 0;
   for (const m of mine) {
     let replies;
-    try { replies = await fetchRepliesTo(token, m.remote_id, deps); } catch (e) {
+    try { replies = await readReplies(c, m.remote_id); } catch (e) {
       const msg = String((e as Error)?.message ?? e).split(token).join('***').slice(0, 300);
       if (isUnreadableObject(msg)) { // その投稿だけ記録して、次の投稿へ(権限エラーとは扱わない)
         unreadable++;
