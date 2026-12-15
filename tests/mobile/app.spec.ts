@@ -656,3 +656,123 @@ test('ページを開いたあとに「開始」しても、同じページで�
   const count = () => (JSON.parse(store.data.get('stock-assist:logs') ?? '[]') as { event: string }[]).filter((l) => l.event.startsWith('このページで見張りを開始')).length;
   await expect.poll(count, { timeout: 3000 }).toBeGreaterThanOrEqual(2);
 });
+
+// ------------------------------------------------------------------ 閉じたときのボタンを動かす(v1.6.2)
+const pillBox = async () => (await tid(page, 'expand').boundingBox())!;
+const inside = (b: { x: number; y: number; width: number; height: number }, w: number, h: number) =>
+  b.x >= 0 && b.y >= 0 && b.x + b.width <= w && b.y + b.height <= h;
+
+test('閉じたときのボタン: 最初は右下。マウスで上下左右に動かせ、動かしたときは開かない。軽く触れると開く。位置は再読み込みのあとも残る', async () => {
+  await open({ seed: { 'ui-prefs': { expanded: false, tutorialDone: true } } });
+  await expect(tid(page, 'expand')).toBeVisible();
+  const vw = 390;
+  const vh = 844;
+  const b0 = await pillBox();
+  expect(b0.x + b0.width).toBeGreaterThan(vw - 40); // 右下
+  expect(b0.y + b0.height).toBeGreaterThan(vh - 80);
+
+  // 左上のほうへ動かす(途中で止めず、端にも吸い寄せない)
+  await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b0.x + b0.width / 2 - 120, b0.y + b0.height / 2 - 300, { steps: 8 });
+  await page.mouse.up();
+  await expect(tid(page, 'expand')).toBeVisible(); // 開いていない
+  const b1 = await pillBox();
+  expect(Math.abs(b1.x - (b0.x - 120))).toBeLessThanOrEqual(2);
+  expect(Math.abs(b1.y - (b0.y - 300))).toBeLessThanOrEqual(2);
+  expect(saved('ui-prefs').expanded).toBe(false);
+  expect(saved('ui-prefs').pos).toBeTruthy();
+
+  // 画面の外へ引っぱっても、画面の中(端から8px)に収まる
+  await page.mouse.move(b1.x + 10, b1.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(-500, -500, { steps: 6 });
+  await page.mouse.up();
+  const b2 = await pillBox();
+  expect(Math.round(b2.x)).toBe(8);
+  expect(Math.round(b2.y)).toBe(8);
+  await page.mouse.move(b2.x + 10, b2.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(2000, 2000, { steps: 6 });
+  await page.mouse.up();
+  const b3 = await pillBox();
+  expect(Math.round(b3.x + b3.width)).toBe(vw - 8);
+  expect(Math.round(b3.y + b3.height)).toBe(vh - 8);
+
+  // 真ん中あたりへ戻して、再読み込みしても同じ場所
+  await page.mouse.move(b3.x + 10, b3.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(b3.x + 10 - 150, b3.y + 10 - 400, { steps: 6 });
+  await page.mouse.up();
+  const b4 = await pillBox();
+  await page.reload();
+  await expect(tid(page, 'expand')).toBeVisible();
+  const b5 = await pillBox();
+  expect(Math.abs(b5.x - b4.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(b5.y - b4.y)).toBeLessThanOrEqual(2);
+
+  // 動かした直後に、すぐ触れても開く(前のドラッグの「開かない」を引きずらない)
+  await page.mouse.move(b5.x + 20, b5.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(b5.x + 20, b5.y - 30, { steps: 4 });
+  await page.mouse.up();
+  await expect(tid(page, 'expand')).toBeVisible();
+  const b6 = await pillBox();
+  await page.mouse.click(b6.x + 20, b6.y + 20);
+  await expect(tid(page, 'status')).toBeVisible();
+  await tid(page, 'collapse').click();
+  await expect(tid(page, 'expand')).toBeVisible();
+  const b7 = await pillBox();
+  expect(Math.abs(b7.y - b6.y)).toBeLessThanOrEqual(2); // 閉じても同じ場所
+
+  // 少しだけ(8px 未満)ずれても、触れただけなら開く
+  await page.mouse.move(b7.x + 20, b7.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(b7.x + 23, b7.y + 22);
+  await page.mouse.up();
+  await expect(tid(page, 'status')).toBeVisible();
+  // 開いたパネルは画面に収まる
+  const sheet = (await page.locator('#stock-assist-host >> .sheet').boundingBox())!;
+  expect(inside(sheet, vw, vh)).toBe(true);
+});
+
+test('閉じたときのボタン: 指でも動かせる。画面を回転(横向き)しても、同じあたりに、はみ出さずに出る。開いたパネルも収まる', async () => {
+  await open({ seed: { 'ui-prefs': { expanded: false, tutorialDone: true } } });
+  await expect(tid(page, 'expand')).toBeVisible();
+  const b0 = await pillBox();
+  const cdp = await context.newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const sx = b0.x + b0.width / 2;
+  const sy = b0.y + b0.height / 2;
+  await touch('touchStart', sx, sy);
+  // ボタンの幅は約250px(右下から左へ動かせるのは約130pxまで)。左の端に当たらない範囲で動かす
+  // 実際の指のように、少しずつ動かし、止めてから離す(止めずに離すと、テスト用の Chromium は「はじく」操作とみなし、次の軽いタッチを click にしない)
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', sx - (80 * i) / 8, sy - (500 * i) / 8);
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(150);
+  await touch('touchEnd', sx - 80, sy - 500);
+  await expect(tid(page, 'expand')).toBeVisible(); // 動かしただけでは開かない
+  const b1 = await pillBox();
+  expect(Math.abs(b1.x - (b0.x - 80))).toBeLessThanOrEqual(3);
+  expect(Math.abs(b1.y - (b0.y - 500))).toBeLessThanOrEqual(3);
+  const pos = saved('ui-prefs').pos as { rx: number; ry: number };
+
+  // 横向き(844×390)
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(async () => inside(await pillBox(), 844, 390)).toBe(true);
+  const b2 = await pillBox();
+  const rx = (b2.x - 8) / (844 - b2.width - 16);
+  const ry = (b2.y - 8) / (390 - b2.height - 16);
+  expect(Math.abs(rx - pos.rx)).toBeLessThan(0.02);
+  expect(Math.abs(ry - pos.ry)).toBeLessThan(0.02);
+
+  // 横向きのまま、指で軽く触れると開き、パネルは画面に収まる
+  await tid(page, 'expand').tap();
+  await expect(tid(page, 'status')).toBeVisible();
+  const sheet = (await page.locator('#stock-assist-host >> .sheet').boundingBox())!;
+  expect(inside(sheet, 844, 390)).toBe(true);
+});
+

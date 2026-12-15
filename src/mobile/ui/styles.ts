@@ -3,9 +3,9 @@ export const CSS = `
 :host { all: initial; }
 * { box-sizing: border-box; font-family: -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; -webkit-tap-highlight-color: transparent; }
 .wrap { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483646; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); padding-left: calc(8px + env(safe-area-inset-left)); padding-right: calc(8px + env(safe-area-inset-right)); pointer-events: none; display: flex; justify-content: center; }
-.sheet { pointer-events: auto; width: min(100%, 460px); background: #fff; color: #1f2937; border: 1px solid #e5e7eb; border-radius: 18px; box-shadow: 0 8px 28px rgba(0,0,0,.2); max-height: 78vh; overflow: auto; overscroll-behavior: contain; }
+.sheet { pointer-events: auto; width: min(100%, 460px); background: #fff; color: #1f2937; border: 1px solid #e5e7eb; border-radius: 18px; box-shadow: 0 8px 28px rgba(0,0,0,.2); max-height: 78vh; max-height: min(78dvh, calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); overflow: auto; overscroll-behavior: contain; }
 .pad { padding: 12px 14px 14px; }
-.pill { pointer-events: auto; margin-left: auto; min-height: 48px; padding: 0 16px; border: 0; border-radius: 999px; background: #7c3aed; color: #fff; font-size: 15px; font-weight: 700; box-shadow: 0 4px 14px rgba(124,58,237,.45); display: flex; align-items: center; gap: 8px; }
+.pill { pointer-events: auto; margin-left: auto; min-height: 48px; padding: 0 16px; border: 0; border-radius: 999px; background: #7c3aed; color: #fff; font-size: 15px; font-weight: 700; box-shadow: 0 4px 14px rgba(124,58,237,.45); display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 16px); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .pill .dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .title { font-weight: 800; color: #7c3aed; font-size: 16px; }

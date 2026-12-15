@@ -262,21 +262,21 @@ describe('カタログの商品: Controller(販売開始と同時にカートリ
     return { ...ctx, controller, navigate, f, lists: () => f.mock.calls.filter((c) => String(c[0]).replace(/[?&]_sa=\d+/, '').replace(/\?section_id=[^&]*/, '') === `${ORIGIN}/`).length };
   }
 
-  it('販売開始の時刻ちょうど(12:00:00)に始まったときは、12:00:06 まで一覧を読まない。そこから0.4秒ごと', async () => {
+  it('販売開始の時刻ちょうど(12:00:00)に始まったときは、12:00:05 まで一覧を読まない。そこから0.4秒ごと', async () => {
     const ON = new Date('2026-12-05T03:00:00Z').getTime();
     vi.setSystemTime(ON + 50);
     const s = await setup(catProduct([FOUR![3]!]), (u) => (u === `${ORIGIN}/` ? html(listing()) : new Response('', { status: 404 })), ON);
     await s.controller.start();
-    await vi.advanceTimersByTimeAsync(5800);
+    await vi.advanceTimersByTimeAsync(4800);
     expect(s.lists()).toBe(0);
     await vi.advanceTimersByTimeAsync(1000);
     expect(s.lists()).toBeGreaterThanOrEqual(2);
     expect(s.lists()).toBeLessThanOrEqual(3);
-    expect((await s.store.getLogs()).map((l) => l.event).join('\n')).toContain('販売開始の6秒後から');
+    expect((await s.store.getLogs()).map((l) => l.event).join('\n')).toContain('販売開始の5秒後から');
     s.controller.stop();
   });
 
-  it('止まったあとに開始し直したとき(販売開始の記録がちょうどの分でない)は、6秒待たずにすぐ読む', async () => {
+  it('止まったあとに開始し直したとき(販売開始の記録がちょうどの分でない)は、5秒待たずにすぐ読む', async () => {
     const s = await setup(catProduct([FOUR![3]!]), (u) => (u === `${ORIGIN}/` ? html(listing()) : new Response('', { status: 404 })));
     await s.controller.start();
     await vi.advanceTimersByTimeAsync(300);
