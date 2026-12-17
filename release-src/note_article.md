@@ -150,7 +150,7 @@ Stock Assist Mobile は、iPhone の Safari で動く、**非公式の購入ア�
 ## 11. 製品ファイル(ZIP)
 
 ダウンロード: この記事に添付されているZIPファイル(下のファイル)をダウンロードしてください
-ファイル名: StockAssist-Mobile-v1.6.2.zip / バージョン 1.6.2
+ファイル名: StockAssist-Mobile-v1.6.3.zip / バージョン 1.6.3
 
 ZIP の中身:
 

@@ -5,7 +5,7 @@ import { ERROR_GUIDE } from '../core/errors';
 import type { NewLog } from '../core/log';
 import { normText, parseKeywordLines } from '../core/text';
 import { runFast, type FastDeps, type FastResult } from './fastpath';
-import { itemsOf, runFastItems } from './fastitems';
+import { itemsOf, runFastItems, type ItemsMode } from './fastitems';
 import type {
   Capabilities,
   FlowState,
@@ -91,6 +91,8 @@ export class Controller {
   private settleUntil = 0;
   /** 高速モードが動いている間は、いつもの再読み込みや、一覧からの移動はしない */
   private fastRunning = false;
+  /** 順番待ちの画面で、残りのアイテムを足している途中か(v1.6.3) */
+  private queueAdding = false;
   private saleArmedFor: number | null = null;
   /** 販売開始の時刻に向けたタイマー(stop() で止める) */
   private saleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -521,57 +523,16 @@ export class Controller {
       await this.d.bridge.flow({}, 'waiting', { product: product.name, event: `高速モード開始(画面を切り替えず、裏で約${policy.intervalMs / 1000}秒おきに確認${policy.startDelayMs ? `・販売開始の${policy.startDelayMs / 1000}秒後から` : ''}${policy.productOnly ? '・商品データだけ' : ''})`, state: 'waiting' });
       // productOnly のお店は、商品データを `/products/<名前>.js` で読む(一覧の中の商品URL `/collections/…/products/…` でも)
       const fastProduct = policy.productOnly ? { ...product, url: productUrlFor(this.d.adapter, product.url) ?? product.url } : product;
-      const deps: FastDeps = {
-        fetch: fetcher,
-        now: this.now,
-        sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
-        parseHtml: (html) => new DOMParser().parseFromString(html, 'text/html'),
-        adapter: this.d.adapter,
-        shouldContinue: () => !this.ended,
-        canProceed: async () => {
-          // 最新の状態で、確かめる(実行が止められた・商品が無効になった・すでにカートに入れた、なら進まない)
-          if (!(await this.refreshCtx(true))) return false;
-          const c = this.ctx as CtxResponse;
-          return !!c.product?.enabled && !!c.flow && c.flow.step !== 'stopped' && c.flow.step !== 'done' && !c.flow.cartAttempted;
-        },
-        markAttempt: async (attempted, detail) => {
-          // 戻すとき(カートに入っていないと確かめたとき)は releaseAttempt。cartAttempted: false だけでは、記録は戻らない
-          const next = await this.d.bridge.flow(attempted ? { cartAttempted: true } : { releaseAttempt: true }, attempted ? 'in_stock' : undefined, {
-            product: product.name,
-            event: detail,
-            state: attempted ? 'in_stock' : 'diag',
-          });
-          if (next) this.ctx = { ...(this.ctx as CtxResponse), flow: next };
-        },
-        log: (m) => logLine(m),
-        progress: (p) =>
-          this.progress('高速モード確認中', `高速モードで確認中(画面は切り替えず、裏で読んでいます)・販売開始から${(p.elapsedMs / 1000).toFixed(1)}秒・確認${p.polls}回 — ${p.text}`),
-        // 見つけたら、カートに入れずに、チェックアウトを直接開く(サイトが対応しているとき)
-        directCheckout: this.d.directCheckout ?? true,
-        // 一覧ページのURLに毎回違う印を付け、一覧のデータ版も同時に読む(どちらが早く見つけるかを記録)
-        bustCache: this.d.fastSources ?? true,
-        // 一覧のデータ版(products.json)は読まない(v1.5.3。実機で、一覧ページより先に見つけたことが一度もなかった)
-        jsonListing: false,
-        listingCard: this.d.fastSources ?? true,
-        // 一覧ページの「商品の並び」の部分だけを読む(いま開いている一覧ページが、設定の一覧ページと同じときだけ)
-        ...(this.d.fastSources ?? true ? sectionOf(new URL(product.url), this.d.href()) : {}),
-        // 返事が来ない通信で、確認が止まらないように(打ち切って読み直す)
-        timer: (ms) => {
-          let id: ReturnType<typeof setTimeout> | undefined;
-          const promise = new Promise<void>((res) => {
-            id = setTimeout(res, ms);
-          });
-          return { promise, cancel: () => clearTimeout(id) };
-        },
-      };
+      const deps: FastDeps = this.fastDeps(product, fetcher);
+      const itemsMode: ItemsMode = this.d.adapter.queueAddItems && (product.items?.length ?? 0) >= 2 ? 'cart' : 'link';
       if (itemsOf(product) !== null) {
         // 複数のアイテム・カタログの商品: 販売開始から20秒は高速モードの間隔、そのあと2分までは再読み込みと同じ約2秒おき(読むものの数に合わせて広げる)
         r = { status: 'timeout', polls: 0 };
-        if (this.now() - last <= policy.windowMs) r = await runFastItems(product, last, policy, deps, '高速');
+        if (this.now() - last <= policy.windowMs) r = await runFastItems(product, last, policy, deps, '高速', { mode: itemsMode });
         const reload = this.d.adapter.reload;
         if (r.status === 'timeout' && reload && !this.ended) {
           logLine(`高速モード(複数)の${policy.windowMs / 1000}秒で買えなかったため、約${reload.intervalMs / 1000}秒おきに、販売開始から${reload.windowMs / 1000}秒まで確かめます`);
-          r = await runFastItems(product, last, { windowMs: reload.windowMs, intervalMs: reload.intervalMs, maxInFlight: 1, ...(policy.productOnly ? { productOnly: true } : {}) }, deps, '再確認');
+          r = await runFastItems(product, last, { windowMs: reload.windowMs, intervalMs: reload.intervalMs, maxInFlight: 1, ...(policy.productOnly ? { productOnly: true } : {}) }, deps, '再確認', { mode: itemsMode });
         }
       } else {
         r = await runFast(fastProduct, last, policy, deps);
@@ -582,6 +543,60 @@ export class Controller {
     this.fastRunning = false;
     if (this.ended) return;
     this.ssSet(key, 'done');
+    await this.afterFast(r, product, last, flow, policy);
+  }
+
+  /** 高速モードで使う、通信・記録などの道具 */
+  private fastDeps(product: NonNullable<CtxResponse['product']>, fetcher: NonNullable<ControllerDeps['fetch']>): FastDeps {
+    const logLine = (event: string, state = 'diag') => void this.d.bridge.flow({}, undefined, { product: product.name, event: event.slice(0, 400), state });
+    return {
+      fetch: fetcher,
+      now: this.now,
+      sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+      parseHtml: (html) => new DOMParser().parseFromString(html, 'text/html'),
+      adapter: this.d.adapter,
+      shouldContinue: () => !this.ended,
+      canProceed: async () => {
+        // 最新の状態で、確かめる(実行が止められた・商品が無効になった・すでにカートに入れた、なら進まない)
+        if (!(await this.refreshCtx(true))) return false;
+        const c = this.ctx as CtxResponse;
+        return !!c.product?.enabled && !!c.flow && c.flow.step !== 'stopped' && c.flow.step !== 'done' && !c.flow.cartAttempted;
+      },
+      markAttempt: async (attempted, detail) => {
+        // 戻すとき(カートに入っていないと確かめたとき)は releaseAttempt。cartAttempted: false だけでは、記録は戻らない
+        const next = await this.d.bridge.flow(attempted ? { cartAttempted: true } : { releaseAttempt: true }, attempted ? 'in_stock' : undefined, {
+          product: product.name,
+          event: detail,
+          state: attempted ? 'in_stock' : 'diag',
+        });
+        if (next) this.ctx = { ...(this.ctx as CtxResponse), flow: next };
+      },
+      log: (m) => logLine(m),
+      progress: (p) =>
+        this.progress('高速モード確認中', `高速モードで確認中(画面は切り替えず、裏で読んでいます)・販売開始から${(p.elapsedMs / 1000).toFixed(1)}秒・確認${p.polls}回 — ${p.text}`),
+      // 見つけたら、カートに入れずに、チェックアウトを直接開く(サイトが対応しているとき)
+      directCheckout: this.d.directCheckout ?? true,
+      // 一覧ページのURLに毎回違う印を付け、一覧のデータ版も同時に読む(どちらが早く見つけるかを記録)
+      bustCache: this.d.fastSources ?? true,
+      // 一覧のデータ版(products.json)は読まない(v1.5.3。実機で、一覧ページより先に見つけたことが一度もなかった)
+      jsonListing: false,
+      listingCard: this.d.fastSources ?? true,
+      // 一覧ページの「商品の並び」の部分だけを読む(いま開いている一覧ページが、設定の一覧ページと同じときだけ)
+      ...(this.d.fastSources ?? true ? sectionOf(new URL(product.url), this.d.href()) : {}),
+      // 返事が来ない通信で、確認が止まらないように(打ち切って読み直す)
+      timer: (ms) => {
+        let id: ReturnType<typeof setTimeout> | undefined;
+        const promise = new Promise<void>((res) => {
+          id = setTimeout(res, ms);
+        });
+        return { promise, cancel: () => clearTimeout(id) };
+      },
+    };
+  }
+
+  /** 高速モードの結果に合わせて、次へ進む */
+  private async afterFast(r: FastResult, product: NonNullable<CtxResponse['product']>, last: number, flow: FlowState, policy: NonNullable<SiteAdapter['fastPath']>): Promise<void> {
+    const logLine = (event: string, state = 'diag') => void this.d.bridge.flow({}, undefined, { product: product.name, event: event.slice(0, 400), state });
     const url = new URL(this.d.href());
     switch (r.status) {
       case 'direct': {
@@ -593,6 +608,8 @@ export class Controller {
           { product: product.name, event: `高速: チェックアウトを直接開く(${r.label.slice(0, 40)}) 販売開始から${r.elapsedMs}ms・確認${r.polls}回`, state: 'in_stock', durationMs: r.elapsedMs },
         );
         this.progress('チェックアウトへ', `見つけました(販売開始から${(r.elapsedMs / 1000).toFixed(1)}秒)。チェックアウトを直接開きます`);
+        // 複数のアイテム(1つ目を1個だけ開いたとき): 順番待ちの画面で、残りを入れるための記録(このタブだけ)
+        if (r.rows) this.saveQueueState(flow.runId, last, { rows: r.rows, addedQty: {}, doneQty: r.doneQty ?? {}, partial: r.partial ?? {}, dropped: [] });
         void this.d.bridge.notify(`stock:${flow.runId}`, '商品が見つかりました', `${product.name}: チェックアウトを開きます。`, 'stock', false);
         this.stop();
         this.go(r.url, '高速: チェックアウトを直接開く');
@@ -607,6 +624,8 @@ export class Controller {
           { product: product.name, event: `高速: カートに追加(${r.label.slice(0, 40)}) 販売開始から${r.elapsedMs}ms・確認${r.polls}回${r.verified ? '' : '・カートの確認は、次の画面で'}`, state: 'in_stock', durationMs: r.elapsedMs },
         );
         this.progress('カートに入れました', `カートに入れました(販売開始から${(r.elapsedMs / 1000).toFixed(1)}秒)。${r.verified ? 'チェックアウト' : 'カート'}へ移動します`);
+        // 複数のアイテム(カートに入れて進んだとき): 順番待ちの画面で、残りのアイテムを足すための記録(このタブだけ)
+        if (r.rows) this.saveQueueState(flow.runId, last, { rows: r.rows, addedQty: r.addedQty ?? {}, doneQty: r.doneQty ?? {}, partial: r.partial ?? {}, dropped: [] });
         void this.d.bridge.notify(`stock:${flow.runId}`, 'カートに入れました', `${product.name}: チェックアウトへ進みます。`, 'stock', false);
         const target = r.verified ? this.d.adapter.checkoutUrl(url) : this.d.adapter.cartUrl(url);
         this.stop();
@@ -655,6 +674,158 @@ export class Controller {
     this.kick();
   }
 
+  // ---------------------------------------------------------------- 順番待ちの間に、残りのアイテムを足す(v1.6.3)
+  private qKey(runId: string, last: number): string {
+    return `stock-assist:qadd:${runId}:${last}`;
+  }
+
+  /** 記録(このタブだけ。販売開始ごと)。読めなければ null */
+  private queueState(runId: string, last: number): QueueState | null {
+    const raw = this.ssGet(this.qKey(runId, last));
+    if (!raw) return null;
+    try {
+      const o = JSON.parse(raw) as Partial<QueueState> | null;
+      if (!o || !Array.isArray(o.rows)) return null;
+      const ints = (a: unknown): number[] => (Array.isArray(a) ? a.filter((x): x is number => Number.isSafeInteger(x)) : []);
+      const nums = (a: unknown): Record<string, number> => {
+        const out: Record<string, number> = {};
+        if (a && typeof a === 'object') for (const [k, v] of Object.entries(a)) if (/^\d{1,20}$/.test(k) && Number.isSafeInteger(v)) out[k] = v as number;
+        return out;
+      };
+      return {
+        rows: ints(o.rows),
+        addedQty: nums(o.addedQty),
+        doneQty: nums(o.doneQty),
+        partial: nums(o.partial),
+        dropped: ints(o.dropped),
+        ...(typeof o.startedAt === 'number' ? { startedAt: o.startedAt } : {}),
+        ...(o.halted === true ? { halted: true } : {}),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** 「1つ目(残りの個数)・3つ目」のような説明 */
+  private restText(rest: number[], s: QueueState | null): string {
+    return rest.map((n) => (s?.partial && s.partial[String(n)] !== undefined ? `${n}つ目(残りの個数)` : `${n}つ目`)).join('・');
+  }
+
+  private saveQueueState(runId: string, last: number, s: QueueState): void {
+    this.ssSet(this.qKey(runId, last), JSON.stringify(s));
+  }
+
+  /** まだカートに入れていないアイテムの番号(順番待ちの間に足す対象)。カートに入れて進んだ記録が無ければ空 */
+  private queueRest(product: NonNullable<CtxResponse['product']>, runId: string, last: number): number[] {
+    const n = product.items?.length ?? 0;
+    if (!this.d.adapter.queueAddItems || n < 2) return [];
+    const s = this.queueState(runId, last);
+    if (!s || s.halted) return [];
+    return Array.from({ length: n }, (_, i) => i + 1).filter((no) => !s.rows.includes(no) && !s.dropped.includes(no));
+  }
+
+  /**
+   * 順番待ちの画面(ツールがカートに入れて進んだあと)で、まだ入れていないアイテム(1個だけ入れたアイテムの残りの個数も)を確かめ、
+   * 全部買える状態になったら、まとめてカートに入れて、チェックアウトを開き直す(所有者の指示 12-17)。
+   * 探す間は、画面は切り替えない。探すのは、最初にこの画面になってから、再読み込みの時間(2分)まで(開き直したあとも、同じ時間の中で続ける)。
+   * お店の制限(429など)に当たったら、足すのをやめる(順番待ちは、そのまま)。
+   */
+  private maybeStartQueueAdds(caps: Capabilities, product: NonNullable<CtxResponse['product']>, flow: FlowState): void {
+    if (this.queueAdding || this.ended || !caps.autoMonitor || !caps.autoCart || !flow.cartAttempted) return;
+    const fetcher = this.d.fetch;
+    const reload = this.d.adapter.reload;
+    const last = this.ctx?.run.lastSaleAt;
+    if (!fetcher || !reload || last === null || last === undefined) return;
+    const s = this.queueState(flow.runId, last);
+    const rest = this.queueRest(product, flow.runId, last);
+    if (!s || rest.length === 0) return;
+    const t = this.now();
+    const first = s.startedAt === undefined;
+    const startedAt = s.startedAt ?? t;
+    if (t - startedAt > reload.windowMs) return;
+    if (first) this.saveQueueState(flow.runId, last, { ...s, startedAt });
+    this.queueAdding = true;
+    void this.runQueueAdds(product, flow, last, { ...s, startedAt }, rest, first, fetcher, reload);
+  }
+
+  private async runQueueAdds(
+    product: NonNullable<CtxResponse['product']>,
+    flow: FlowState,
+    last: number,
+    s: QueueState & { startedAt: number },
+    rest: number[],
+    first: boolean,
+    fetcher: NonNullable<ControllerDeps['fetch']>,
+    reload: NonNullable<SiteAdapter['reload']>,
+  ): Promise<void> {
+    const logLine = (event: string) => void this.d.bridge.flow({}, undefined, { product: product.name, event: event.slice(0, 400), state: 'diag' });
+    const deps: FastDeps = {
+      ...this.fastDeps(product, fetcher),
+      // 足す前に、最新の状態で確かめる(止められた・完了した・順番待ちの画面ではなくなった、なら足さない)
+      canProceed: async () => {
+        if (!(await this.refreshCtx(true))) return false;
+        const c = this.ctx as CtxResponse;
+        if (!c.product?.enabled || !c.flow || c.flow.step !== 'queued' || !c.flow.cartAttempted) return false;
+        return this.d.adapter.parse(this.d.doc, new URL(this.d.href())).kind === 'queue';
+      },
+      markAttempt: async () => undefined,
+      progress: (p) => this.progress('順番待ち', `順番待ちの画面です。並んだまま、まだ入れていないアイテムを確認中(確認${p.polls}回) — ${p.text}`),
+    };
+    if (first)
+      logLine(`順番待ちの画面: まだ入れていないアイテム(${this.restText(rest, s)})を約${reload.intervalMs / 1000}秒おきに確かめ、全部買える状態になったら、まとめてカートに入れて、チェックアウトを開き直します(${reload.windowMs / 1000}秒たってもそろわなければ、そのとき入れられる分だけ。順番は飛ばしません)`);
+    let r: FastResult;
+    try {
+      r = await runFastItems(product, s.startedAt, { windowMs: reload.windowMs, intervalMs: reload.intervalMs, maxInFlight: 1 }, deps, '順番待ちの間', {
+        mode: 'queue',
+        skipRows: [...s.rows, ...s.dropped],
+        addedQty: s.addedQty,
+        doneQty: s.doneQty,
+        partial: s.partial,
+        onAdded: (rows, addedQty, dropped, doneQty) => {
+          const cur = this.queueState(flow.runId, last) ?? s;
+          this.saveQueueState(flow.runId, last, { ...cur, rows: [...new Set([...cur.rows, ...rows])], addedQty, doneQty, dropped, startedAt: s.startedAt });
+        },
+      });
+    } catch (e) {
+      r = { status: 'failed', reason: e instanceof Error ? e.message : String(e), cartTouched: false };
+    }
+    this.queueAdding = false;
+    if (this.ended) return;
+    const halt = (): void => {
+      const cur = this.queueState(flow.runId, last);
+      if (cur) this.saveQueueState(flow.runId, last, { ...cur, halted: true });
+    };
+    switch (r.status) {
+      case 'added': {
+        // 足せたら、チェックアウトを開き直す(所有者が手作業で確かめた手順。開き直しても、順番待ちの時間は変わらなかった)
+        const target = this.d.adapter.checkoutUrl(new URL(this.d.href()));
+        const rest = this.queueRest(product, flow.runId, last);
+        const gaveUp = this.queueState(flow.runId, last)?.dropped ?? [];
+        logLine(
+          `順番待ちの間に、${(r.rows ?? []).join('・')}つ目をカートに入れました。チェックアウトを開き直します${rest.length > 0 ? `(まだのアイテム: ${rest.join('・')}つ目。開き直した先が順番待ちなら、続けて確かめます)` : '(登録したアイテムは、すべてカートに入れました)'}${gaveUp.length > 0 ? `・${gaveUp.join('・')}つ目は入らなかったため、あきらめました` : ''}`,
+        );
+        void this.d.bridge.notify(`qadd:${flow.runId}:${(r.rows ?? []).join('-')}`, 'カートに足しました', '順番待ちの間に商品をカートに足し、チェックアウトを開き直します。順番が来たら、チェックアウトの中身(商品・個数)を確かめてください。', 'stock', false);
+        if (!target || this.ended) break;
+        this.stop();
+        this.go(target, '順番待ちの間にカートに足したので、チェックアウトを開き直す');
+        break;
+      }
+      case 'stopped':
+        halt();
+        logLine(`残りのアイテムを足すのをやめました: ${r.reason}(順番待ちは、そのまま続きます)`);
+        break;
+      case 'timeout':
+        logLine(`順番待ちの間に${reload.windowMs / 1000}秒探しましたが、まだ入れていないアイテムは買える状態になりませんでした(順番待ちは、そのまま続きます)`);
+        break;
+      case 'failed':
+        if (!r.reason.includes('順番待ちの画面ではなくなった')) halt();
+        logLine(`残りのアイテムを足すのをやめました: ${r.reason}`);
+        break;
+      default:
+        break;
+    }
+  }
+
   /**
    * 原因の特定のための記録: カート・チェックアウトの画面に着いた時刻を、「販売開始から何ミリ秒」で残す
    * (ツールがカートに入れたあと、または手動のとき)。この画面の読み込みにかかった時間も添える。
@@ -676,8 +847,18 @@ export class Controller {
       state: 'arrive',
       durationMs: t - last,
     });
-    if (snap.kind === 'queue')
-      void this.d.bridge.notify(`queue:${flow.runId}`, '順番待ちです', 'お店の順番待ちの画面です。まだ決済の画面ではありません。この画面のまま待ってください(ツールは何もしません)。', 'stock', false);
+    if (snap.kind === 'queue') {
+      const rest = this.queueRest(product, flow.runId, last);
+      void this.d.bridge.notify(
+        `queue:${flow.runId}`,
+        '順番待ちです',
+        rest.length > 0
+          ? `お店の順番待ちの画面です。まだ決済の画面ではありません。この画面のまま待ってください。まだ入れていないアイテム(${this.restText(rest, this.queueState(flow.runId, last))})が全部買える状態になったら、ツールがカートに入れて、チェックアウトを開き直します。`
+          : 'お店の順番待ちの画面です。まだ決済の画面ではありません。この画面のまま待ってください(ツールは何もしません)。',
+        'stock',
+        false,
+      );
+    }
   }
 
   private kick(): void {
@@ -863,6 +1044,7 @@ export class Controller {
     if (reachedCheckout) {
       void this.d.bridge.notify(`checkout:${flow.runId}`, 'チェックアウト画面に到達しました', 'ご自身で内容を確認して、手続きを進めてください。', 'checkout', true);
     }
+    if (snap.kind === 'queue' && step === 'queued') this.maybeStartQueueAdds(caps, product, flow);
 
     // 本物のお店で、ご自身の操作でチェックアウト画面に着いたとき(ツールがカートに入れていない)は、エラーにせず、ここで終わる。
     // ツールは、チェックアウト画面では、何も入力せず、何も押さない。
@@ -985,6 +1167,10 @@ export class Controller {
 
       case 'handoff': {
         this.stop();
+        const lastSale = this.ctx?.run.lastSaleAt;
+        const rest = lastSale === null || lastSale === undefined ? [] : this.queueRest(product, flow.runId, lastSale);
+        if (rest.length > 0)
+          void this.d.bridge.flow({}, undefined, { product: product.name, event: `カートに入れていないアイテム: ${this.restText(rest, lastSale === null || lastSale === undefined ? null : this.queueState(flow.runId, lastSale))}(順番待ちにならなかった、またはそろわなかった)`, state: 'diag' });
         await this.d.bridge.notify(`payment:${flow.runId}`, '支払い画面です。ご自身で決済してください', '内容を確認し、決済はご自身で行ってください。', 'payment', false);
         await this.d.bridge.flow({ step: 'done' }, 'in_stock', {
           product: product.name,
@@ -1011,6 +1197,24 @@ export class Controller {
     await this.d.bridge.flow({}, status);
     if (this.ctx) this.ctx = { ...this.ctx, run: { ...this.ctx.run, status } };
   }
+}
+
+/** 順番待ちの間に足すための記録(v1.6.3) */
+interface QueueState {
+  /** カートに入れたアイテムの番号(1から) */
+  rows: number[];
+  /** カートに入れた種類IDごとの個数(カートの中身で確かめた数) */
+  addedQty: Record<string, number>;
+  /** 入れ終わったアイテムの分の、種類IDごとの個数 */
+  doneQty?: Record<string, number>;
+  /** 1個だけ入れたアイテムの番号 → その種類ID(残りの個数は、順番待ちの間に入れる) */
+  partial?: Record<string, number>;
+  /** あきらめたアイテムの番号 */
+  dropped: number[];
+  /** 順番待ちの画面で、探し始めた時刻 */
+  startedAt?: number;
+  /** お店の制限などで、足すのをやめた */
+  halted?: boolean;
 }
 
 function safeSession(): Pick<Storage, 'getItem' | 'setItem'> | null {
