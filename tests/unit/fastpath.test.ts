@@ -12,7 +12,7 @@ const ORIGIN = 'https://www.mellojoyjapan.com';
 /** v1.5.2 までの読み方(前の確認が終わってから、0.3秒おき。同時に1つ)。個々の流れのテストはこれで確かめ、重ねて読む動きは別に確かめる */
 const SEQ = { ...FAST_POLICY, intervalMs: 300, maxInFlight: 1, startDelayMs: 0 };
 // 販売開始の記録は、ちょうどの分から30秒ずらす(Controller は「開始し直し」とみなし、確認を遅らせない)。
-// 遅らせる動き(12:00:05 から)は、下の「確認の開始」のテストで確かめる
+// 遅らせる動き(12:00:01 から)は、下の「確認の開始」のテストで確かめる
 const SALE = new Date('2026-12-05T03:00:30Z').getTime();
 const PRODUCT: Product = { ...LIVE_PRODUCT, url: `${ORIGIN}/`, name: '大福', maxPrice: null, quantity: 1, titleKeyword: '大福', optionKeywords: [] };
 
@@ -1065,12 +1065,12 @@ describe('高速モード: 一覧ページを0.2秒ごとに、返事を待た�
     return out;
   }
 
-  it('販売開始の5秒後(12:00:05)まで何も読まず、そこから返事(0.45秒)を待たずに、0.4秒ごとに次を読み始める。同時に3本まで', async () => {
+  it('販売開始の1秒後(12:00:01)まで何も読まず、そこから返事(0.45秒)を待たずに、0.3秒ごとに次を読み始める。同時に3本まで(v1.6.3)', async () => {
     const r = timedRig((u) => (u.startsWith(LIST) ? html(cardPage(null)) : json({}, 404)));
     const res = await runTimed(runFast({ ...PRODUCT, url: LIST }, SALE, { ...FAST_POLICY, windowMs: 8000 }, r.deps));
     expect(res.status).toBe('timeout');
     const lists = r.calls.filter((c) => c.url.startsWith(LIST)).map((c) => c.at);
-    expect(lists.slice(0, 3)).toEqual([5000, 5400, 5800]);
+    expect(lists.slice(0, 3)).toEqual([1000, 1300, 1600]);
     expect(r.maxInflight()).toBeLessThanOrEqual(3);
     expect(r.calls.some((c) => c.url.includes('products.json'))).toBe(false); // データ版は読まない(呼び出し側の設定で off。ここでは jsonListing を渡していない)
   });
@@ -1083,7 +1083,7 @@ describe('高速モード: 一覧ページを0.2秒ごとに、返事を待た�
     expect(r.attempts).toEqual([true]);
   });
 
-  it('商品が出たら、出てから約0.45〜0.9秒で進む(返事0.45秒 + 次の読み始めまで最大0.4秒)', async () => {
+  it('商品が出たら、出てから約0.45〜0.75秒で進む(返事0.45秒 + 次の読み始めまで最大0.3秒)', async () => {
     const APPEAR = 8000;
     const r = timedRig((u) => (u.startsWith(LIST) ? html(cardPage(Date.now() - SALE >= APPEAR + 450 ? 77 : null)) : json({}, 404)));
     // 返事の中身は「返事を作った時刻」で決まるとみなす(読み始めから 0.45秒後に作る)
@@ -1091,16 +1091,16 @@ describe('高速モード: 一覧ページを0.2秒ごとに、返事を待た�
     expect(res.status).toBe('direct');
     const at = res.status === 'direct' ? res.elapsedMs : -1;
     expect(at).toBeGreaterThanOrEqual(APPEAR + 450);
-    expect(at).toBeLessThanOrEqual(APPEAR + 450 + 450);
+    expect(at).toBeLessThanOrEqual(APPEAR + 450 + 300);
   });
 
-  it('販売開始から20秒までに読むのは約38回(12:00:05 から 0.4秒ごと。0.2秒ごとだった頃の約100回の4割弱)。それ以上は増えない', async () => {
+  it('販売開始から20秒までに読むのは約64回(12:00:01 から 0.3秒ごと。v1.6.2 の約38回の約1.7倍)。それ以上は増えない', async () => {
     const r = timedRig((u) => (u.startsWith(LIST) ? html(cardPage(null)) : json({}, 404)));
     const res = await runTimed(runFast({ ...PRODUCT, url: LIST }, SALE, FAST_POLICY, r.deps));
     expect(res.status).toBe('timeout');
     const n = r.calls.filter((c) => c.url.startsWith(LIST)).length;
-    expect(n).toBeGreaterThanOrEqual(36);
-    expect(n).toBeLessThanOrEqual(40);
+    expect(n).toBeGreaterThanOrEqual(62);
+    expect(n).toBeLessThanOrEqual(66);
   });
 
   it('アクセス制限(429)が返ったら、止まり、新しい読み込みは始めない', async () => {

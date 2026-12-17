@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Stock Assist Mobile
 // @namespace    stock-assist
-// @version      1.6.2
+// @version      1.6.3
 // @description  限定商品の販売開始を見逃さないための購入支援ツール(非公式)。カウントダウン・通知・表示補助・デモモード。決済は必ずご自身で行います。
 // @match        https://www.mellojoyjapan.com/*
 // @run-at       document-end

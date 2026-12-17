@@ -80,7 +80,7 @@ test('Mellojoy 版・複数のアイテム: 設定(商品名+詳細+個数)を�
   expect(outside).toEqual([]);
 });
 
-test('Mellojoy 版・複数のアイテム: 販売開始の直後、一覧から2つの商品を見つけ、まとめて1つのチェックアウトで開く', async () => {
+test('Mellojoy 版・複数のアイテム: 販売開始の直後、一覧から商品を見つけ、1つ目を1個だけカートのリンクで開く(v1.6.3。残りは順番待ちの間に)', async () => {
   const now = Date.now();
   await open({
     settings: { saleTime: '12:00', days: [0, 1, 2, 3, 4, 5, 6], leadMinutes: 5, notifyLead: false, notifyStock: true, soundEnabled: false, autoPurchase: true },
@@ -94,7 +94,7 @@ test('Mellojoy 版・複数のアイテム: 販売開始の直後、一覧から
     run: { running: true, mode: 'live', status: 'waiting', startedAt: now - 60_000, nextSaleAt: now + 86_000_000, lastSaleAt: now - 300, lastError: null },
     flow: { runId: 'r1', step: 'watching', cartAttempted: false, detectedAt: null, timestamps: {}, stopCode: null },
   });
-  await page.waitForURL(`${ORIGIN}/cart/101:1,202:2`, { timeout: 10_000 });
+  await page.waitForURL(`${ORIGIN}/cart/101:1`, { timeout: 10_000 });
   expect(hits.some((u) => u.includes('/products/x-usagi'))).toBe(false);
   expect(outside).toEqual([]);
 });

@@ -129,8 +129,38 @@ export interface FastProgress {
 }
 
 export type FastResult =
-  | { status: 'added'; label: string; price: number; verified: boolean; elapsedMs: number; polls: number; detectedAt: number }
-  | { status: 'direct'; url: string; label: string; price: number; elapsedMs: number; polls: number; detectedAt: number }
+  | {
+      status: 'added';
+      label: string;
+      price: number;
+      verified: boolean;
+      elapsedMs: number;
+      polls: number;
+      detectedAt: number;
+      /** 複数のアイテム: カートに入れたアイテムの番号(1から) */
+      rows?: number[];
+      /** 複数のアイテム: カートに入れた種類IDごとの個数(カートの中身で確かめた数) */
+      addedQty?: Record<string, number>;
+      /** 複数のアイテム: 入れ終わったアイテムの分として、カートに入れた種類IDごとの個数 */
+      doneQty?: Record<string, number>;
+      /** 複数のアイテム: 一部の個数(1個)だけ入れたアイテムの番号 → その種類ID */
+      partial?: Record<string, number>;
+    }
+  | {
+      status: 'direct';
+      url: string;
+      label: string;
+      price: number;
+      elapsedMs: number;
+      polls: number;
+      detectedAt: number;
+      /** 複数のアイテム(1つ目を1個だけ開いたとき): 入れ終わったアイテムの番号(1から) */
+      rows?: number[];
+      /** 複数のアイテム: 入れ終わったアイテムの分の、種類IDごとの個数 */
+      doneQty?: Record<string, number>;
+      /** 複数のアイテム: 1個だけ入れたアイテムの番号 → その種類ID */
+      partial?: Record<string, number>;
+    }
   | { status: 'timeout'; polls: number }
   | { status: 'stopped'; code: ErrorCode; reason: string }
   | { status: 'failed'; reason: string; cartTouched: boolean };
