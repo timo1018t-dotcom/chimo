@@ -60,4 +60,35 @@ ul.plain { margin: 4px 0; padding-left: 18px; font-size: 13px; line-height: 1.7;
 .tut p { font-size: 14px; line-height: 1.7; color: #374151; margin: 0 0 10px; }
 .box { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; margin: 8px 0; background: #faf8ff; }
 .dots { text-align: center; color: #9ca3af; letter-spacing: 6px; margin: 4px 0 10px; }
+.overlay .bar { background: #fef3c7; }
+.overlay .bar .title { color: #92400e; font-weight: 800; }
+.b { min-width: 0; overflow-wrap: anywhere; }
+label.f textarea, label.f select { max-width: 100%; box-sizing: border-box; }
+.item { overflow: hidden; }
+/* ---- 画面の統一(v1.6.3 以降): 見出し・余白・配色・ボタンの優先度 ----
+   ボタン: 主(.b 紫=開始など) / 停止(.stop 赤) / 副(.sub 枠) / 控えめ(.ghost 消す・初期化) / リハーサル(.rehearsal 点線)
+   見出し: h3 は左に帯。余白は 8px の倍数。 */
+h3 { margin: 20px 0 8px; padding-left: 8px; border-left: 4px solid #7c3aed; font-size: 14px; line-height: 1.4; }
+.notice, .warn, .autowarn, .box { margin: 8px 0; }
+.row { gap: 8px; margin: 8px 0; }
+.statusbar { margin: 8px 0; padding: 10px 12px; border-radius: 12px; border: 1px solid #e5e7eb; border-left: 6px solid #9ca3af; background: #f9fafb; }
+.statusbar[data-tone=blue], .statusbar[data-tone=green] { background: #f0fdf4; border-left-color: #16a34a; }
+.statusbar[data-tone=orange] { background: #fff7ed; border-left-color: #ea580c; }
+.statusbar[data-tone=red] { background: #fef2f2; border-left-color: #dc2626; }
+.statusbar .st-label { font-size: 11px; font-weight: 700; color: #6b7280; margin-bottom: 4px; }
+.statusbar .detail { margin: 6px 0 0; }
+.b.go { font-size: 18px; min-height: 56px; }
+.b.stop { min-height: 56px; font-size: 18px; }
+.b.ghost { background: #fff; color: #6b7280; border: 1px solid #d1d5db; font-weight: 700; }
+.b.rehearsal { background: #fff; color: #9d174d; border: 2px dashed #db2777; }
+.b:disabled.go, .b:disabled.stop { opacity: .45; }
+details > summary { min-height: 44px; display: flex; align-items: center; }
+.notice[data-testid], ul.diag { overflow-wrap: anywhere; }
+@media (max-width: 360px) {
+  .row { flex-wrap: wrap; }
+  .row .b { flex: 1 1 100%; }
+  .b.small { min-height: 44px; }
+  .grid { grid-template-columns: 1fr; }
+  .count { font-size: 30px; }
+}
 `;

@@ -54,7 +54,7 @@ export function isDuplicate(candidate: Pick<Product, 'id' | 'url'>, existing: Pr
 }
 
 export function validateProduct(
-  p: Pick<Product, 'id' | 'url' | 'name' | 'quantity' | 'maxPrice'> & Partial<Pick<Product, 'titleKeyword' | 'optionKeywords' | 'items'>>,
+  p: Pick<Product, 'id' | 'url' | 'name' | 'quantity' | 'maxPrice'> & Partial<Pick<Product, 'titleKeyword' | 'optionKeywords' | 'items' | 'firstScope' | 'variantId'>>,
   existing: Product[],
   extensionOrigin?: string,
 ): ValidationResult {
@@ -84,6 +84,19 @@ export function validateProduct(
     errors['quantity'] = '数量は1〜99の整数で入力してください';
   if (p.maxPrice !== null && (!Number.isFinite(p.maxPrice) || p.maxPrice < 1 || p.maxPrice > 10_000_000))
     errors['maxPrice'] = '価格上限は1以上の数値で入力してください(空欄なら上限なし)';
+  if (p.firstScope !== undefined && p.firstScope !== 'wanted' && p.firstScope !== 'all') errors['firstScope'] = '初回商品の範囲が正しくありません';
+  else if (p.firstScope === 'all' && !errors['url']) {
+    const adapter = findAdapter(p.url);
+    let isPage = false;
+    try {
+      isPage = !!adapter && adapter.productKey(new URL(p.url)) !== null;
+    } catch {
+      isPage = false;
+    }
+    if (!adapter || !adapter.queueAddItems) errors['firstScope'] = '「一覧の全商品」は、このお店では使えません';
+    else if (isPage) errors['firstScope'] = '「一覧の全商品」は、お店のトップページ(一覧)のURLのときだけ使えます';
+    else if (!(p.titleKeyword ?? '').trim() && !p.variantId) errors['firstScope'] = '「一覧の全商品」でも、希望の商品(商品名)の指定は必要です(希望品を優先し、あとで希望品に入れ替えます)';
+  }
   if (p.items !== undefined && !errors['url']) {
     const e = validateItems(p.items, p.url, extensionOrigin);
     if (e) errors['items'] = e;
@@ -104,6 +117,10 @@ export function validateItems(items: ProductItem[], shopUrl: string, extensionOr
   const shop = findAdapter(shopUrl);
   for (const [i, it] of items.entries()) {
     const no = `${i + 1}つ目のアイテム`;
+    if (it?.backup === true) {
+      if (i === 0) return `${no}: 1つ目は本命にしてください(予備は、2つ目以降の、本命のすぐ下に置きます)`;
+      if (items[i - 1]?.backup === true) return `${no}: 予備は、本命1つに1つまでです(予備のすぐ下には置けません)`;
+    }
     const kws = parseKeywordLines(it?.keyword ?? '');
     if (kws.some((k) => k.length > 60)) return `${no}: 商品名は、1行60文字以内にしてください`;
     if (!Array.isArray(it?.detail) || it.detail.length > 10 || it.detail.some((d) => typeof d !== 'string' || d.length > 60)) return `${no}: 詳細は10個まで・1つ60文字以内にしてください`;
@@ -132,7 +149,8 @@ export function validateSettings(s: Settings): ValidationResult {
   const errors: Record<string, string> = {};
   if (!parseTime(s.saleTime)) errors['saleTime'] = '時刻は 12:00 のように入力してください';
   if (s.days.length === 0) errors['days'] = '曜日を1つ以上選んでください';
-  if (!Number.isInteger(s.leadMinutes) || s.leadMinutes < 0 || s.leadMinutes > 120)
+  // 通知の項目はモバイル版では廃止(保存しない)。ある場合(Chrome 拡張)だけ確かめる。
+  if (s.leadMinutes !== undefined && (!Number.isInteger(s.leadMinutes) || s.leadMinutes < 0 || s.leadMinutes > 120))
     errors['leadMinutes'] = '事前通知は0〜120分で指定してください';
   return { ok: Object.keys(errors).length === 0, errors };
 }
@@ -170,6 +188,7 @@ export function parseImport(json: string): { settings: Settings; product: Produc
           ? { optionKeywords: p.optionKeywords.map((k) => String(k).trim().slice(0, 60)).filter(Boolean).slice(0, 10) }
           : {}),
         ...(Number.isSafeInteger(Number(p.variantId)) && Number(p.variantId) > 0 ? { variantId: Number(p.variantId) } : {}),
+        ...(p.firstScope === 'all' ? { firstScope: 'all' as const } : {}),
       };
     }
     return { settings, product };

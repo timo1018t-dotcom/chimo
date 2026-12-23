@@ -44,7 +44,19 @@ export interface ItemsOpts {
   partial?: Record<string, number>;
   /** queue: カートに足せた・あきらめたとき(記録を残すため) */
   onAdded?: (rows: number[], addedQty: Record<string, number>, dropped: number[], doneQty: Record<string, number>) => void | Promise<void>;
+  /**
+   * 初回商品の範囲「一覧の全商品」(mode が cart のときだけ有効)。希望品が1つも買えないときに限り、通常取得する一覧で購入可と確認できた
+   * 最初の1種類を、1個だけ、通常のチェックアウトへ進める(仮の商品)。希望品が同時に買えるときは、希望品が先(従来の動き)
+   */
+  anyFirst?: boolean;
+  /** queue: 仮の商品(ツールが足した希望外の1個)の種類ID。希望品を入れるとき、その1個だけをカートから外す */
+  provisional?: { id: number };
+  /** queue: 仮の商品を外せたとき(記録を直すため) */
+  onProvisionalRemoved?: () => void | Promise<void>;
 }
+
+/** 初回商品の範囲「一覧の全商品」で、価格上限があるとき、価格を確かめるために商品データを読む回数の上限(1回の実行あたり。全品は読まない) */
+const MAX_ANY_PRICE_READS = 3;
 
 /** 順番待ちの間に足すとき、同じアイテムが続けて入らなかったら、あきらめる回数 */
 const MAX_QUEUE_REJECTS = 3;
@@ -71,6 +83,8 @@ interface Row {
   variantId: number | null;
   /** カタログで選んだ種類か(一覧の枠のボタンの種類IDと照らし合わせて探す) */
   catalog: boolean;
+  /** 予備のとき、代わりになる本命の番号(本命は null)。本命が「明確に売り切れ」のときだけ使う */
+  backupOf: number | null;
 }
 
 interface Cand {
@@ -101,6 +115,9 @@ export function itemsOf(product: Product): ProductItem[] | null {
   if ((product.items?.length ?? 0) >= 2) return product.items as ProductItem[];
   if (product.variantId)
     return [{ keyword: product.titleKeyword ?? '', detail: product.optionKeywords ?? [], quantity: product.quantity, variantId: product.variantId }];
+  // 「一覧の全商品」(希望品は、これまでどおり商品名で探す。希望品が無いときだけ、一覧の最初に買える1種類)
+  if (product.firstScope === 'all' && (product.titleKeyword ?? '').trim())
+    return [{ keyword: product.titleKeyword ?? '', detail: product.optionKeywords ?? [], quantity: product.quantity }];
   return null;
 }
 
@@ -171,6 +188,8 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       path,
       variantId,
       catalog,
+      // 予備は、すぐ上が本命のときだけ紐付く。1つ目は本命
+      backupOf: it.backup === true && i >= 1 && items[i - 1]?.backup !== true ? i : null,
     };
   });
   // 1個だけ入れたアイテムは、残りも同じ種類で入れる(詳細の言葉では選び直さない)
@@ -189,12 +208,23 @@ export async function runFastItems(product: Product, since: number, policy: Fast
   const addedQty: Record<string, number> = { ...(opts.addedQty ?? {}) };
   const rejects = new Map<number, number>();
   const active = (): Row[] => rows.filter((r) => !done.has(r.no));
+  /** 予備の相手(本命 ⇄ 予備)。本命・予備のどちらかが入れ終わった・あきらめたら、もう一方も探さない(同時には買わない) */
+  const partnerOf = (no: number): number | null => {
+    const me = rows.find((r) => r.no === no);
+    if (me?.backupOf != null) return me.backupOf;
+    return rows.find((r) => r.backupOf === no)?.no ?? null;
+  };
+  const withPartner = (nos: number[]): number[] => [...new Set(nos.flatMap((n) => [n, ...(partnerOf(n) !== null ? [partnerOf(n) as number] : [])]))];
+  for (const n of [...done]) for (const m of withPartner([n])) done.add(m);
+  /** 直近の確認で「明確に売り切れ」だった本命。予備は、ここに本命が入ったときだけ読む・使う(通信を増やさないため) */
+  const soldOutPrimaries = new Set<number>();
+  const standby = (r: Row): boolean => r.backupOf !== null && !soldOutPrimaries.has(r.backupOf);
   const listingOk = !policy.productOnly && d.adapter.productKey(base) === null;
   const searchAll = rows.filter((r) => r.path === null && (r.kws.length > 0 || r.catalog) && listingOk);
   const skipped = rows.filter((r) => r.path === null && !searchAll.includes(r) && !done.has(r.no));
   /** いま探すアイテム(一覧から探すもの / 商品ページのURLがあるもの) */
-  const searchNow = (): Row[] => searchAll.filter((r) => !done.has(r.no));
-  const fixedNow = (): string[] => [...new Set(active().map((r) => r.path).filter((p): p is string => p !== null))];
+  const searchNow = (): Row[] => searchAll.filter((r) => !done.has(r.no) && !standby(r));
+  const fixedNow = (): string[] => [...new Set(active().filter((r) => !standby(r)).map((r) => r.path).filter((p): p is string => p !== null))];
   const searchRows = searchNow();
   const fixedPaths = fixedNow();
   const perPoll = fixedPaths.length + (searchRows.length > 0 ? 1 : 0);
@@ -202,6 +232,10 @@ export async function runFastItems(product: Product, since: number, policy: Fast
   const interval = itemsInterval(policy, perPoll);
   const maxInFlight = Math.max(1, policy.maxInFlight ?? 1);
   const cardOk = d.listingCard === true && product.maxPrice === null;
+  const anyFirst = opts.anyFirst === true && (opts.mode ?? 'link') === 'cart' && d.listingCard === true && listingOk;
+  /** 「一覧の全商品」で、価格の確認のために商品データを読んだ商品(もう読まない)と、読んだ回数 */
+  const anyRejected = new Set<string>();
+  let anyReads = 0;
   const section = d.listSection && /^[\w-]{1,120}$/.test(d.listSection) ? d.listSection : null;
 
   log(
@@ -255,11 +289,17 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       limit = null;
     }
     const t = (json as { title?: unknown } | null)?.title;
-    return { path, title: typeof t === 'string' ? t : fallbackTitle, variants, limit };
+    const title = typeof t === 'string' ? t : fallbackTitle;
+    try {
+      d.observe?.({ title, variants: variants.map((v) => ({ id: v.id, name: v.name, price: v.price })) });
+    } catch {
+      /* 反映の失敗で、購入の流れは止めない */
+    }
+    return { path, title, variants, limit };
   };
 
   /** 一覧ページを読み、アイテムごとに、商品名に合う商品のパス(詳細を商品名に含むものを先に)と、一覧の枠のボタンを返す */
-  const searchListing = async (): Promise<{ perRow: Map<number, { path: string; title: string }[]>; cards: Map<string, { id: number; enabled: boolean }> }> => {
+  const searchListing = async (): Promise<{ perRow: Map<number, { path: string; title: string }[]>; cards: Map<string, { id: number; enabled: boolean }>; anyCards: Map<string, { id: number; enabled: boolean }> }> => {
     const u = new URL(base.toString());
     if (section) u.searchParams.set('section_id', section);
     const res = await get(mark(u.toString()), 'text/html');
@@ -267,11 +307,15 @@ export async function runFastItems(product: Product, since: number, policy: Fast
     const doc = d.parseHtml(await res.text());
     const links = d.adapter.parse(doc, base).links ?? [];
     let cards = new Map<string, { id: number; enabled: boolean }>();
-    if (cardOk) {
+    let anyCards = new Map<string, { id: number; enabled: boolean }>();
+    if (cardOk || anyFirst) {
       try {
-        cards = listingCards(doc);
+        const all = listingCards(doc);
+        if (cardOk) cards = all;
+        if (anyFirst) anyCards = all;
       } catch {
         cards = new Map();
+        anyCards = new Map();
       }
     }
     const perRow = new Map<number, { path: string; title: string }[]>();
@@ -310,7 +354,7 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       hits.sort((a, b) => a.rank - b.rank);
       perRow.set(r.no, hits.map(({ path, title }) => ({ path, title })));
     }
-    return { perRow, cards };
+    return { perRow, cards, anyCards };
   };
 
   let polls = 0;
@@ -332,12 +376,31 @@ export async function runFastItems(product: Product, since: number, policy: Fast
   let lastSig = '';
 
   /** 選べたアイテムから、チェックアウトを開く。何も選べなければ null */
-  const decide = async (cands: Map<string, Cand>, perRow: Map<number, { path: string; title: string }[]>, cards: Map<string, { id: number; enabled: boolean }>): Promise<FastResult | null> => {
+  const decide = async (
+    cands: Map<string, Cand>,
+    perRow: Map<number, { path: string; title: string }[]>,
+    cards: Map<string, { id: number; enabled: boolean }>,
+    anyCards: Map<string, { id: number; enabled: boolean }>,
+    /** この確認で、読む対象に入れていた予備(本命が売り切れと分かる前は読まない) */
+    backupsRead: ReadonlySet<number> = new Set(),
+  ): Promise<FastResult | null> => {
     const picks: Pick[] = [];
+    /** 本命が売り切れと分かったばかりで、予備をまだ読んでいない行(次の確認で読む。それまで進まない) */
+    const pendingBackup: number[] = [];
     const notes: string[] = [];
     /** アイテムごとの状態(v1.6.1): 買える / 売り切れ / 未陳列(一覧に出ていない) / 在庫不明(出ているが、在庫を読めない) */
     const state = new Map<number, string>();
     for (const r of active()) {
+      // 予備: 本命が「明確に売り切れ」のときだけ。未陳列・在庫不明・エラーのときは使わない
+      if (r.backupOf !== null && state.get(r.backupOf) !== '売り切れ') {
+        state.set(r.no, '予備(待機)');
+        continue;
+      }
+      if (r.backupOf !== null && !backupsRead.has(r.no)) {
+        state.set(r.no, '予備(確認待ち)');
+        pendingBackup.push(r.no);
+        continue;
+      }
       const order: { path: string; title: string }[] = r.path ? [{ path: r.path, title: '' }] : (perRow.get(r.no) ?? []);
       let got: Pick | null = null;
       let soldOut = false;
@@ -376,6 +439,14 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       }
       picks.push(got);
     }
+    if (pendingBackup.length > 0) {
+      soldOutPrimaries.clear();
+      for (const r of rows) if (state.get(r.no) === '売り切れ' && rows.some((b) => b.backupOf === r.no)) soldOutPrimaries.add(r.no);
+      log(`本命が売り切れのため、予備(${pendingBackup.join(',')}つ目)を次の確認から読みます。それまで進みません`);
+      return null;
+    }
+    soldOutPrimaries.clear();
+    for (const r of rows) if (state.get(r.no) === '売り切れ' && rows.some((b) => b.backupOf === r.no)) soldOutPrimaries.add(r.no);
     // 同じ種類はまとめる。同じ商品の合計が購入上限を超えないように減らす(上のアイテムを優先)
     const lines: Line[] = [];
     const usedPerPath = new Map<string, number>();
@@ -396,8 +467,12 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       lastSig = sig;
       log(`${mode === 'queue' ? 'まだ入れていないアイテムのうち、' : ''}買えるアイテム ${picks.length}/${mode === 'queue' ? active().length : rows.length}・状態 ${stateText}${notes.length > 0 ? `・${notes.join('・')}` : ''}`);
     }
+    if (lines.length === 0 && anyFirst && picks.length === 0) {
+      const r = await pickAny(anyCards, perRow, cands, notes);
+      if (r) return r;
+    }
     if (lines.length === 0) {
-      if (picks.length === 0 && notes.some((n) => n.includes('上限(') && n.includes('円'))) {
+      if (picks.length === 0 && !anyFirst && notes.some((n) => n.includes('上限(') && n.includes('円'))) {
         const allPrice = active().every((r) => notes.some((n) => n.startsWith(`${r.no}つ目: 価格(`)));
         if (allPrice) return { status: 'stopped', code: 'price_exceeded', reason: '買えるアイテムが、すべて価格の上限を超えています' };
       }
@@ -406,11 +481,12 @@ export async function runFastItems(product: Product, since: number, policy: Fast
     if (lines.some((l) => !Number.isSafeInteger(l.id) || l.id <= 0 || !Number.isSafeInteger(l.qty) || l.qty < 1)) {
       return { status: 'failed', reason: '種類IDか数量が正しくありません', cartTouched: false };
     }
-    const missingRows = (): string[] => active().filter((r) => !picks.some((p) => p.row === r)).map((r) => `${r.no}(${state.get(r.no) === '買える' ? '上限・価格' : (state.get(r.no) ?? '-')})`);
+    const missingRows = (): string[] => active().filter((r) => !picks.some((p) => p.row === r) && state.get(r.no) !== '予備(待機)').map((r) => `${r.no}(${state.get(r.no) === '買える' ? '上限・価格' : (state.get(r.no) ?? '-')})`);
     if (mode === 'cart') return toCart(lines, picks, missingRows());
     if (mode === 'queue') {
       // 全部そろってから、まとめて入れる(所有者の指示 12-17)。時間(2分)の最後の確認でもそろわなければ、そのとき入れられる分だけ
-      const all = active().every((r) => picks.some((p) => p.row === r));
+      // 予備は、本命の代わり(本命が売り切れで、予備が買えるときだけ。待機中の予備は数えない)
+      const all = active().every((r) => state.get(r.no) === '予備(待機)' ? true : picks.some((p) => p.row === r) || (r.backupOf === null && rows.some((b) => b.backupOf === r.no && picks.some((p) => p.row === b))));
       if (!all && d.now() - since < policy.windowMs - interval) return null;
       if (!all) log(`${Math.round(policy.windowMs / 1000)}秒たってもそろわないため、いま入れられる分だけ入れます(まだのアイテム: ${missingRows().join(',')})`);
       return addInQueue(lines, picks);
@@ -424,6 +500,79 @@ export async function runFastItems(product: Product, since: number, policy: Fast
     progress(`見つけました。チェックアウトを直接開きます(${lines.length}点: ${label.slice(0, 40)})`);
     await d.markAttempt(true, `高速(複数): チェックアウトを直接開く(${label.slice(0, 120)})`);
     return linkResult(lines, picks, detectedAt, missingRows());
+  };
+
+  /**
+   * 一覧の全商品: 希望品が1つも買えないとき、通常取得した一覧のうち、購入可(ボタンが押せる)と確認できた最初の1種類を、1個だけ、
+   * カートのリンクでチェックアウトへ進める(仮の商品)。希望の商品(の候補)は選ばない。全品分の個別通信はしない
+   * (価格上限があるときだけ、候補の価格を確かめる商品データを、1回の実行で最大 ${MAX_ANY_PRICE_READS} 件まで読む)。
+   */
+  const pickAny = async (
+    anyCards: Map<string, { id: number; enabled: boolean }>,
+    perRow: Map<number, { path: string; title: string }[]>,
+    cands: Map<string, Cand>,
+    notes: string[],
+  ): Promise<FastResult | null> => {
+    if (anyCards.size === 0) return null;
+    // 希望品の商品・種類は、仮の商品にしない(価格上限などで入れなかった希望品を、希望外として買わない)
+    const wantedHandles = new Set<string>();
+    const wantedIds = new Set<number>();
+    for (const r of rows) {
+      if (r.variantId !== null) wantedIds.add(r.variantId);
+      if (r.path) {
+        const h = handleOf(r.path);
+        if (h) wantedHandles.add(h);
+      }
+      for (const h of perRow.get(r.no) ?? []) {
+        const hh = handleOf(h.path);
+        if (hh) wantedHandles.add(hh);
+      }
+    }
+    let chosen: { id: number; label: string; price: number | null } | null = null;
+    for (const [h, c] of anyCards) {
+      if (!c.enabled || wantedHandles.has(h) || wantedIds.has(c.id) || anyRejected.has(h)) continue;
+      if (product.maxPrice === null) {
+        chosen = { id: c.id, label: h, price: null };
+        break;
+      }
+      // 価格上限: 価格は一覧に無い。この候補の商品データを読んで、買える種類の価格を確かめる(読めない・上限超えは、選ばない)
+      if (anyReads >= MAX_ANY_PRICE_READS) {
+        notes.push(`一覧の全商品: 価格の確認は${MAX_ANY_PRICE_READS}件までのため、これ以上は確かめません`);
+        break;
+      }
+      anyReads++;
+      anyRejected.add(h);
+      const path = `/products/${encodeURIComponent(h)}`;
+      const cand = cands.get(path) ?? (await readProduct(path, h));
+      const v = cand?.variants.find((x) => x.id === c.id && x.available);
+      if (!cand || !v || v.price === null || v.price > product.maxPrice || cand.limit === 0) {
+        notes.push(`一覧の全商品: ${h} は、価格が上限以内と確かめられないため選びません`);
+        continue;
+      }
+      anyRejected.delete(h);
+      chosen = { id: c.id, label: (cand.title || h).slice(0, 20), price: v.price };
+      break;
+    }
+    if (!chosen) return null;
+    if (!Number.isSafeInteger(chosen.id) || chosen.id <= 0) return null;
+    const detectedAt = d.now();
+    if (d.canProceed && !(await d.canProceed())) return { status: 'failed', reason: '実行が止められた(または商品が無効)ため、進みませんでした', cartTouched: false };
+    progress(`希望の商品は買えません。一覧で買える最初の1種類を、1個だけ、チェックアウトを直接開きます(仮の商品: ${chosen.label.slice(0, 30)})`);
+    await d.markAttempt(true, `高速(一覧の全商品): 希望外の仮の商品を1個だけ、チェックアウトを直接開く(${chosen.label.slice(0, 80)})`);
+    log(`一覧の全商品: 希望の商品が買えないため、一覧で買える最初の1種類(種類ID ${chosen.id})を1個だけ、カートのリンクで開きます。これは希望外の仮の商品です(希望品が買える状態になったら、順番待ちの間にその1個だけ外します)`);
+    return {
+      status: 'direct',
+      url: `${origin}/cart/${chosen.id}:1`,
+      label: `${chosen.label}(仮・希望外)`,
+      price: chosen.price ?? 0,
+      elapsedMs: d.now() - since,
+      polls,
+      detectedAt,
+      rows: [],
+      doneQty: { ...doneQty },
+      partial: {},
+      provisional: { id: chosen.id, label: chosen.label.slice(0, 40) },
+    };
   };
 
   const labelOf = (lines: Line[]): string => lines.map((l) => `${l.name}×${l.qty}`).join('、');
@@ -484,6 +633,9 @@ export async function runFastItems(product: Product, since: number, policy: Fast
     await d.markAttempt(true, `高速(複数): ${first.row.no}つ目を1個だけ、チェックアウトを直接開く(${label.slice(0, 120)})`);
     const id = String(first.v.id);
     const partial: Record<string, number> = {};
+    // 予備を選んだときは本命を、本命を選んだときは予備を、もう探さない(同時には買わない)
+    const partner = partnerOf(first.row.no);
+    if (partner !== null) done.add(partner);
     if (first.row.quantity <= 1) {
       done.add(first.row.no);
       doneQty[id] = (doneQty[id] ?? 0) + 1;
@@ -500,7 +652,7 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       elapsedMs: d.now() - since,
       polls,
       detectedAt,
-      rows: first.row.quantity <= 1 ? [first.row.no] : [],
+      rows: [...(first.row.quantity <= 1 ? [first.row.no] : []), ...(partner !== null ? [partner] : [])],
       doneQty: { ...doneQty },
       partial,
     };
@@ -513,6 +665,19 @@ export async function runFastItems(product: Product, since: number, policy: Fast
     progress(`まだ入れていないアイテムが買える状態になりました。順番待ちのまま、カートに入れています(${label.slice(0, 40)})`);
     const want: Record<string, number> = {};
     for (const l of lines) want[String(l.id)] = (doneQty[String(l.id)] ?? 0) + l.qty;
+    // 仮の商品(希望外)があるとき: カートを読み、ツールが足した1個だけを外す(カートに元からあった分・ほかの品は、触らない)。確かめられなければ、何も変えずに止まる
+    const prov = opts.provisional?.id;
+    let provQty = 0;
+    if (prov !== undefined) {
+      const uncertain = (why: string): FastResult => ({ status: 'stopped', code: 'product_mismatch', reason: `希望の商品が買える状態になりましたが、仮の商品(希望外の1個)をカートから外せるか確かめられないため、自動では変えません(${why})。カートの中身をご自身で確認してください` });
+      if (lines.some((l) => l.id === prov)) return uncertain('仮の商品と希望の商品が同じ種類です');
+      const cr = await get(`${origin}/cart.js`, 'application/json');
+      const cj = (cr.ok ? await cr.json().catch(() => null) : null) as { items?: { variant_id?: unknown; quantity?: unknown }[] } | null;
+      if (!cj || !Array.isArray(cj.items)) return uncertain('カートを読めません');
+      provQty = qtyIn(cj.items.map((i) => ({ id: Number(i?.variant_id), q: Number(i?.quantity) || 0 })), prov);
+      if (provQty < 1) return uncertain('仮の商品がカートに見つかりません');
+      want[String(prov)] = provQty - 1;
+    }
     // 通信の失敗・返事なしは、投げて、次の確認でもう一度送る(個数は「この数にする」なので、増えすぎない)。アクセス制限は止まる
     const r = await setCart(want);
     const newly: number[] = [];
@@ -521,8 +686,11 @@ export async function runFastItems(product: Product, since: number, policy: Fast
         const n = (rejects.get(p.row.no) ?? 0) + 1;
         rejects.set(p.row.no, n);
         if (n >= MAX_QUEUE_REJECTS) {
-          done.add(p.row.no);
-          dropped.add(p.row.no);
+          // 本命(予備)をあきらめたら、その予備(本命)にも替えない(明確な売り切れではないため)
+          for (const m of withPartner([p.row.no])) {
+            done.add(m);
+            dropped.add(m);
+          }
           log(`${p.row.no}つ目: ${MAX_QUEUE_REJECTS}回続けてカートに入らなかったため、あきらめます(${why})`);
         }
       }
@@ -546,7 +714,7 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       }
       for (const p of picks) {
         if (ok.some((l) => l.id === p.v.id)) {
-          done.add(p.row.no);
+          for (const m of withPartner([p.row.no])) done.add(m); // 本命と予備は、同時に入れない
           newly.push(p.row.no);
         }
       }
@@ -558,14 +726,20 @@ export async function runFastItems(product: Product, since: number, policy: Fast
         `順番待ちのまま、カートに足しました(HTTP ${r.status}・${r.ms}ms): ${ok.length > 0 ? ok.map((l) => `種類ID ${l.id}×${addedQty[String(l.id)]}`).join('、') : '増えた商品なし'}・カート${items.length}行${active().length > 0 ? `・まだのアイテム: ${active().map((x) => x.no).join(',')}` : '・登録したアイテムは、すべて入れました'}`,
       );
       log(`カートの中身: ${items.map((i) => `種類ID ${i.id}×${i.q}`).join('、') || '空'}`);
+      if (prov !== undefined) {
+        if (qtyIn(items, prov) !== provQty - 1) return { status: 'stopped', code: 'product_mismatch', reason: '仮の商品(希望外の1個)の個数が想定と違います。カートの中身をご自身で確認してください' };
+        log(`仮の商品(種類ID ${prov})の、ツールが足した1個だけを外しました(カートは${provQty}個 → ${provQty - 1}個)。ほかの品・元からカートにあった分は変えていません`);
+        await opts.onProvisionalRemoved?.();
+      }
       const known = knownIds(lines);
+      if (prov !== undefined) known.add(prov);
       if (items.some((i) => !known.has(i.id))) {
         // 開き直すと、登録していない商品までチェックアウトに入ってしまう。開き直さずに止める
-        await opts.onAdded?.(newly, { ...addedQty }, [...dropped], { ...doneQty });
+        await opts.onAdded?.(withPartner(newly), { ...addedQty }, [...dropped], { ...doneQty });
         return { status: 'failed', reason: 'カートに、登録していない商品があります。チェックアウトは開き直しません(カートの中身をご自身で確かめてください)', cartTouched: true };
       }
     }
-    await opts.onAdded?.(newly, { ...addedQty }, [...dropped], { ...doneQty });
+    await opts.onAdded?.(withPartner(newly), { ...addedQty }, [...dropped], { ...doneQty });
     if (newly.length === 0) {
       if (active().length > 0) return null;
       return { status: 'failed', reason: 'まだ入れていないアイテムは、カートに入りませんでした(あきらめました)', cartTouched: false };
@@ -581,13 +755,16 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       rows: newly,
       addedQty: { ...addedQty },
       doneQty: { ...doneQty },
+      ...(prov !== undefined && r.items ? { provisionalRemoved: true } : {}),
     };
   };
 
   const pollOnce = async (): Promise<FastResult | null> => {
     try {
       if (active().length === 0) return null;
-      const listingP = searchNow().length > 0 ? searchListing() : Promise.resolve({ perRow: new Map<number, { path: string; title: string }[]>(), cards: new Map<string, { id: number; enabled: boolean }>() });
+      // この確認で読む対象に入っている予備(本命が売り切れと分かったあと)
+      const readBackups = new Set(rows.filter((r) => r.backupOf !== null && !done.has(r.no) && !standby(r)).map((r) => r.no));
+      const listingP = searchNow().length > 0 ? searchListing() : Promise.resolve({ perRow: new Map<number, { path: string; title: string }[]>(), cards: new Map<string, { id: number; enabled: boolean }>(), anyCards: new Map<string, { id: number; enabled: boolean }>() });
       const fixedP = Promise.all(fixedNow().map((p) => readProduct(p, '')));
       listingP.catch(() => undefined);
       fixedP.catch(() => undefined);
@@ -612,7 +789,7 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       const sr = searchNow();
       const found = sr.filter((r) => (listing.perRow.get(r.no) ?? []).length > 0).length;
       seen = `商品データ${cands.size}件を確認${sr.length > 0 ? `・一覧で見つかったアイテム${found}/${sr.length}` : ''}`;
-      const run = chain.then(() => (final ? null : decide(cands, listing.perRow, listing.cards)));
+      const run = chain.then(() => (final ? null : decide(cands, listing.perRow, listing.cards, listing.anyCards, readBackups)));
       chain = run.catch(() => undefined);
       const r = await run;
       if (r) return r;

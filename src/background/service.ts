@@ -20,6 +20,8 @@ export interface Env {
   version: string;
   extensionOrigin: string;
   notify(id: string, title: string, message: string, sticky: boolean): Promise<void>;
+  /** true なら、事前通知・在庫通知・販売開始の通知・音を一切出さない(モバイル版)。画面内の状態表示と停止処理は変えない。 */
+  noAlerts?: boolean;
   playSound(): Promise<void>;
   setAlarm(name: string, whenMs: number): Promise<void>;
   hasAlarm(name: string): Promise<boolean>;
@@ -310,8 +312,10 @@ export class Service {
   async notify(key: string, title: string, message: string, kind: NotifyKind, markT5: boolean): Promise<boolean> {
     const now = this.env.now();
     const settings = await this.store.getSettings();
-    const allowed =
-      kind === 'lead' ? settings.notifyLead : kind === 'stock' || kind === 'manual' ? settings.notifyStock : true;
+    const alertKind = kind === 'lead' || kind === 'stock' || kind === 'manual' || kind === 'sale';
+    const allowed = this.env.noAlerts
+      ? !alertKind
+      : kind === 'lead' ? settings.notifyLead !== false : kind === 'stock' || kind === 'manual' ? settings.notifyStock !== false : true;
     const map = await this.store.getNotified();
     if (!allowed || !shouldNotify(map, key, now)) return false;
     await this.store.setNotified(markNotified(map, key, now));
@@ -321,7 +325,7 @@ export class Service {
     const id = kind === 'sale' || kind === 'lead' || kind === 'manual' || kind === 'stock' ? `open:${key}` : `n:${key}`;
     await this.env.notify(id, title, message, sticky);
     const doneAt = this.env.now(); // T5: 通知の表示を依頼し終えた時刻(音の再生は含めない)
-    if (settings.soundEnabled) await this.env.playSound();
+    if (!this.env.noAlerts && settings.soundEnabled !== false) await this.env.playSound();
     await this.store.addLog({ product: (await this.activeProduct(run))?.name ?? '-', event: `通知: ${title}`, state: kind, durationMs: doneAt - now }, doneAt);
 
     if (markT5) {
@@ -354,7 +358,7 @@ export class Service {
     }
     await this.store.patchRun({ nextSaleAt: target });
     await this.env.setAlarm(ALARM_SALE, target);
-    const lead = settings.notifyLead ? leadTime(target, settings.leadMinutes, now) : null;
+    const lead = !this.env.noAlerts && settings.notifyLead ? leadTime(target, settings.leadMinutes ?? 0, now) : null;
     if (lead !== null) await this.env.setAlarm(ALARM_LEAD, lead);
   }
 

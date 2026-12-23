@@ -34,6 +34,8 @@ export interface FastDeps {
   markAttempt: (attempted: boolean, detail: string) => Promise<void>;
   /** 原因の特定のための記録 */
   log?: (message: string) => void;
+  /** 通常の取得で読めた商品データの通知(カタログの価格を、端末の中だけで検証して反映するため。新しい通信はしない) */
+  observe?: (o: { title: string; variants: { id: number; name: string; price: number | null }[] }) => void;
   /** 画面に出す進み具合(確認のたびに呼ぶ。止まっているのではないと分かるように) */
   progress?: (p: FastProgress) => void;
   /**
@@ -145,6 +147,8 @@ export type FastResult =
       doneQty?: Record<string, number>;
       /** 複数のアイテム: 一部の個数(1個)だけ入れたアイテムの番号 → その種類ID */
       partial?: Record<string, number>;
+      /** 仮の商品(希望外の1個)を、カートから外した(ツールが足した1個だけ) */
+      provisionalRemoved?: boolean;
     }
   | {
       status: 'direct';
@@ -160,6 +164,8 @@ export type FastResult =
       doneQty?: Record<string, number>;
       /** 複数のアイテム: 1個だけ入れたアイテムの番号 → その種類ID */
       partial?: Record<string, number>;
+      /** 初回商品の範囲「一覧の全商品」: 希望外の仮の商品(1個)でチェックアウトを開いた。希望品ではない */
+      provisional?: { id: number; label: string };
     }
   | { status: 'timeout'; polls: number }
   | { status: 'stopped'; code: ErrorCode; reason: string }

@@ -1,5 +1,5 @@
 import { ALL_DAYS, formatCountdown, nextSaleTime, parseTime, toJst } from '../../core/scheduler';
-import { Feedback } from '../notifications/feedback';
+import { Feedback } from './pocFeedback';
 import type { Kv } from '../storage/kv';
 
 /** STEP 1 PoC: パネル表示・開始/停止・カウントダウン・設定保存と復元・音声通知の検証用。 */

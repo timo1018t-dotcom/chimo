@@ -37,6 +37,12 @@ export interface Product {
    * チェックアウトに着かなければ、いつもの方法(商品名で一覧から探す)に切り替える(v1.5.9)。
    */
   variantId?: number;
+  /**
+   * 初回商品の選択範囲(有料版・Mellojoy のみ。v1.6.4 候補)。
+   * 無い・'wanted' は「希望商品のみ」(旧設定・既定)。'all' は「一覧の全商品」: 希望品が買えないときに限り、
+   * 通常取得する商品一覧で購入可と確認できた最初の1種類を、1個だけ通常のチェックアウトに進める(希望品は上書きしない・希望品を優先)。
+   */
+  firstScope?: 'wanted' | 'all';
 }
 
 /** 買うもの1つ分(複数のアイテムを買うとき) */
@@ -51,6 +57,11 @@ export interface ProductItem {
   url?: string;
   /** 商品カタログ(core/catalog.ts)で選んだ種類のID。あれば、この種類だけを買う(ほかの種類には替えない)(v1.6.0) */
   variantId?: number;
+  /**
+   * true なら「予備」。すぐ上の本命の行に紐付き、本命が「明確に売り切れ」のときだけ代わりに買う。
+   * 無い・false は本命(既定。旧設定はすべて本命)。1つ目は本命のみ。予備のあとに予備は続けられない(本命1つに予備は1つまで)。
+   */
+  backup?: boolean;
 }
 
 export interface Settings {
@@ -59,10 +70,10 @@ export interface Settings {
   /** 対象曜日 0=日 ... 6=土 (日本時間) */
   days: number[];
   /** 販売開始の何分前に通知するか (0 で無効) */
-  leadMinutes: number;
-  notifyLead: boolean;
-  notifyStock: boolean;
-  soundEnabled: boolean;
+  leadMinutes?: number;
+  notifyLead?: boolean;
+  notifyStock?: boolean;
+  soundEnabled?: boolean;
   /**
    * 本番のお店で、自動でカートに入れ、チェックアウト画面まで進める機能を使うか。
    * 既定は false(利用者が自分で、規約を確認したうえでオンにする)。

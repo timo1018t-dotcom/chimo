@@ -49,6 +49,8 @@ export interface ControllerDeps {
   directCheckout?: boolean;
   /** 高速モードで、一覧ページの印付きURLと、一覧のデータ版を使う(省略時 true) */
   fastSources?: boolean;
+  /** 通常の取得で読めた商品データの通知(カタログの価格の反映用。新しい通信はしない) */
+  onObserve?: FastDeps['observe'];
 }
 
 /** 画面に出す進み具合 */
@@ -524,15 +526,17 @@ export class Controller {
       // productOnly のお店は、商品データを `/products/<名前>.js` で読む(一覧の中の商品URL `/collections/…/products/…` でも)
       const fastProduct = policy.productOnly ? { ...product, url: productUrlFor(this.d.adapter, product.url) ?? product.url } : product;
       const deps: FastDeps = this.fastDeps(product, fetcher);
-      const itemsMode: ItemsMode = this.d.adapter.queueAddItems && (product.items?.length ?? 0) >= 2 ? 'cart' : 'link';
+      const itemsMode: ItemsMode = this.d.adapter.queueAddItems && this.rowCount(product) >= 1 ? 'cart' : 'link';
+      // 初回商品の範囲「一覧の全商品」(順番待ちの間に足す仕組みのあるお店だけ)
+      const anyFirst = this.d.adapter.queueAddItems === true && product.firstScope === 'all';
       if (itemsOf(product) !== null) {
         // 複数のアイテム・カタログの商品: 販売開始から20秒は高速モードの間隔、そのあと2分までは再読み込みと同じ約2秒おき(読むものの数に合わせて広げる)
         r = { status: 'timeout', polls: 0 };
-        if (this.now() - last <= policy.windowMs) r = await runFastItems(product, last, policy, deps, '高速', { mode: itemsMode });
+        if (this.now() - last <= policy.windowMs) r = await runFastItems(product, last, policy, deps, '高速', { mode: itemsMode, ...(anyFirst ? { anyFirst: true } : {}) });
         const reload = this.d.adapter.reload;
         if (r.status === 'timeout' && reload && !this.ended) {
           logLine(`高速モード(複数)の${policy.windowMs / 1000}秒で買えなかったため、約${reload.intervalMs / 1000}秒おきに、販売開始から${reload.windowMs / 1000}秒まで確かめます`);
-          r = await runFastItems(product, last, { windowMs: reload.windowMs, intervalMs: reload.intervalMs, maxInFlight: 1, ...(policy.productOnly ? { productOnly: true } : {}) }, deps, '再確認', { mode: itemsMode });
+          r = await runFastItems(product, last, { windowMs: reload.windowMs, intervalMs: reload.intervalMs, maxInFlight: 1, ...(policy.productOnly ? { productOnly: true } : {}) }, deps, '再確認', { mode: itemsMode, ...(anyFirst ? { anyFirst: true } : {}) });
         }
       } else {
         r = await runFast(fastProduct, last, policy, deps);
@@ -555,6 +559,7 @@ export class Controller {
       sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
       parseHtml: (html) => new DOMParser().parseFromString(html, 'text/html'),
       adapter: this.d.adapter,
+      ...(this.d.onObserve ? { observe: this.d.onObserve } : {}),
       shouldContinue: () => !this.ended,
       canProceed: async () => {
         // 最新の状態で、確かめる(実行が止められた・商品が無効になった・すでにカートに入れた、なら進まない)
@@ -609,7 +614,8 @@ export class Controller {
         );
         this.progress('チェックアウトへ', `見つけました(販売開始から${(r.elapsedMs / 1000).toFixed(1)}秒)。チェックアウトを直接開きます`);
         // 複数のアイテム(1つ目を1個だけ開いたとき): 順番待ちの画面で、残りを入れるための記録(このタブだけ)
-        if (r.rows) this.saveQueueState(flow.runId, last, { rows: r.rows, addedQty: {}, doneQty: r.doneQty ?? {}, partial: r.partial ?? {}, dropped: [] });
+        if (r.rows) this.saveQueueState(flow.runId, last, { rows: r.rows, addedQty: {}, doneQty: r.doneQty ?? {}, partial: r.partial ?? {}, dropped: [], ...(r.provisional ? { provisional: r.provisional } : {}) });
+        if (r.provisional) logLine(`希望外の仮の商品(1個)でチェックアウトを開きます。希望の商品ではありません。希望品が買える状態になれば、順番待ちの間に仮の1個だけ外して希望品にします。順番待ちを経ずに決済の画面になった場合は、ここで止めます(購入の成功とは扱いません)`);
         void this.d.bridge.notify(`stock:${flow.runId}`, '商品が見つかりました', `${product.name}: チェックアウトを開きます。`, 'stock', false);
         this.stop();
         this.go(r.url, '高速: チェックアウトを直接開く');
@@ -700,6 +706,9 @@ export class Controller {
         dropped: ints(o.dropped),
         ...(typeof o.startedAt === 'number' ? { startedAt: o.startedAt } : {}),
         ...(o.halted === true ? { halted: true } : {}),
+        ...(o.provisional && typeof o.provisional === 'object' && Number.isSafeInteger((o.provisional as { id?: unknown }).id) && (o.provisional as { id: number }).id > 0
+          ? { provisional: { id: (o.provisional as { id: number }).id, label: String((o.provisional as { label?: unknown }).label ?? '').slice(0, 40) } }
+          : {}),
       };
     } catch {
       return null;
@@ -715,10 +724,17 @@ export class Controller {
     this.ssSet(this.qKey(runId, last), JSON.stringify(s));
   }
 
+  /** 順番待ちの間に足す対象の行の数。複数のアイテム(2つ以上)、または初回商品の範囲「一覧の全商品」の1つ(希望の商品) */
+  private rowCount(product: NonNullable<CtxResponse['product']>): number {
+    const n = product.items?.length ?? 0;
+    if (n >= 2) return n;
+    return product.firstScope === 'all' && itemsOf(product) !== null ? 1 : 0;
+  }
+
   /** まだカートに入れていないアイテムの番号(順番待ちの間に足す対象)。カートに入れて進んだ記録が無ければ空 */
   private queueRest(product: NonNullable<CtxResponse['product']>, runId: string, last: number): number[] {
-    const n = product.items?.length ?? 0;
-    if (!this.d.adapter.queueAddItems || n < 2) return [];
+    const n = this.rowCount(product);
+    if (!this.d.adapter.queueAddItems || n < 1) return [];
     const s = this.queueState(runId, last);
     if (!s || s.halted) return [];
     return Array.from({ length: n }, (_, i) => i + 1).filter((no) => !s.rows.includes(no) && !s.dropped.includes(no));
@@ -777,6 +793,13 @@ export class Controller {
     try {
       r = await runFastItems(product, s.startedAt, { windowMs: reload.windowMs, intervalMs: reload.intervalMs, maxInFlight: 1 }, deps, '順番待ちの間', {
         mode: 'queue',
+        ...(s.provisional ? { provisional: { id: s.provisional.id } } : {}),
+        onProvisionalRemoved: () => {
+          const cur = this.queueState(flow.runId, last) ?? s;
+          const { provisional: _p, ...rest } = cur;
+          void _p;
+          this.saveQueueState(flow.runId, last, rest);
+        },
         skipRows: [...s.rows, ...s.dropped],
         addedQty: s.addedQty,
         doneQty: s.doneQty,
@@ -1059,6 +1082,19 @@ export class Controller {
       return;
     }
 
+    // 仮の商品(希望外の1個)のまま、チェックアウト・支払いの画面になった: 成功とは扱わず、手動の確認で止める(決済の操作はしない)
+    if ((snap.kind === 'checkout' || snap.kind === 'payment') && flow.cartAttempted) {
+      const pv = ctx.run.lastSaleAt == null ? null : this.queueState(flow.runId, ctx.run.lastSaleAt)?.provisional;
+      if (pv) {
+        this.stop();
+        const msg = `希望の商品ではなく、仮の商品(希望外の1個: ${pv.label || `種類ID ${pv.id}`})のままチェックアウトの画面になりました。購入の成功ではありません。カートの中身をご自身で確認し、買う・やめるを決めてください`;
+        this.progress('停止', msg);
+        void this.d.bridge.flow({}, undefined, { product: product.name, event: msg.slice(0, 400), state: 'diag' });
+        await this.d.bridge.halt('product_mismatch', msg);
+        return;
+      }
+    }
+
     const action = decide({
       snapshot: snap,
       flow,
@@ -1215,6 +1251,8 @@ interface QueueState {
   startedAt?: number;
   /** お店の制限などで、足すのをやめた */
   halted?: boolean;
+  /** 初回商品の範囲「一覧の全商品」: 希望外の仮の商品(ツールが足した1個)。希望品を入れるときに、その1個だけ外す */
+  provisional?: { id: number; label: string };
 }
 
 function safeSession(): Pick<Storage, 'getItem' | 'setItem'> | null {

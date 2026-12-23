@@ -1,7 +1,13 @@
 import { findAdapter } from '../../adapters';
 import { PROFILE } from '../../core/profile';
 import { ERROR_GUIDE } from '../../core/errors';
-import { deriveProductName, parseKeywordLines } from '../../core/text';
+import { deriveProductName, parseKeywordLines, parseOptionList } from '../../core/text';
+import { applyItems, draftToItem, emptyDraft, itemToDraft, moveItem, productItems, type ItemDraft } from '../../core/itemdraft';
+import { classifyFailure, preflight, type Check } from '../../core/diagnose';
+import { addRecord, DURATION_LABEL, scoreboard, validRecords, type DurationKind, type PurchaseRecord } from '../../core/results';
+import { createNetSink, measured, NET_KINDS, NET_LABEL, summarize } from '../../core/netquality';
+import { applyPreset, deletePreset, savePreset, validPresets, type Preset } from '../../core/presets';
+import { applyObservation, mergedCatalog, searchCatalog, validOverlay, type Overlay } from '../../core/catalogtools';
 import { formatCountdown, toJst } from '../../core/scheduler';
 import { statusView, type StatusView } from '../../core/status';
 import { MAX_ITEMS, validateProduct, validateSettings } from '../../core/validation';
@@ -20,13 +26,11 @@ import { CATALOG, CATALOG_VERSION, cartLink, catalogById, catalogKeyword } from 
 import { FREE_QUANTITY, FREE_TOP_URL, PAID_PURCHASE_URL, type Tier } from '../../core/tier';
 
 type Screen = 'main' | 'settings' | 'logs' | 'about';
-/** 設定画面の、2つ目以降のアイテムの入力欄の内容 */
-interface ItemRow {
-  keyword: string;
-  detail: string;
-  quantity: string;
-  url: string;
-}
+/** 設定画面の、2つ目以降のアイテムの入力欄の内容(先頭の商品と同じ形。core/itemdraft.ts) */
+type ItemRow = ItemDraft;
+
+/** 行の「予備」チェックの説明 */
+const BK_HINT = '予備にする(すぐ上の本命が、明確に売り切れのときだけ買います。未陳列・在庫が分からない・エラーのときは買いません。本命と予備は同時に入れません)';
 
 export const CHANGELOG = [
   { v: '1.6.3', note: 'お店の確認を、販売開始の約1秒後から約0.3秒ごとにした(これまでは5秒後から0.4秒ごと)。複数の商品を選んだときは、まず1つ目の商品を1個だけ、すぐチェックアウトで開く(これまでと同じ速さ)。順番待ちの画面になったら、残りの商品(1つ目の残りの個数も)が全部買える状態になったときに、まとめてカートに入れて、チェックアウトを開き直す(2分たってもそろわなければ、入れられる分だけ。順番待ちは飛ばさない)。順番待ちにならなければ、1つ目の1個だけで支払い画面になる。順番が来たら、チェックアウトの商品と個数を確かめてください。' },
@@ -117,6 +121,43 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   await migrate(kv);
   let prefs: UiPrefs = { expanded: true, tutorialDone: false, ...(await kv.get<Partial<UiPrefs>>('ui-prefs', {})) };
   const savePrefs = () => kv.set('ui-prefs', prefs);
+  /** 手で記録した購入の結果(この端末の中だけ。ツールは購入の完了を自動では判断しない) */
+  let records: PurchaseRecord[] = validRecords(await kv.get<unknown>('purchase-records', []));
+  /** 名前付きの購入設定プリセット(この端末の中だけ。自動購入・秘密・通知の項目は入れない) */
+  let presets: Preset[] = validPresets(await kv.get<unknown>('presets', []));
+  /** カタログの価格・確認日の、端末内の反映(通常の取得で読めた商品データのうち、検証に通ったものだけ。ID・名前・型番は変えない) */
+  let overlay: Overlay = validOverlay(await kv.get<unknown>('catalog-overlay', {}));
+  // 通信品質(既存のHTTPリクエスト1回ごとの実測ms。種別・ms・結果だけ。URLは保存しない)
+  let localStore: Storage | null = null;
+  try {
+    localStore = win.localStorage ?? null;
+  } catch {
+    /* 使えない環境では、未保存分の退避なしで続ける */
+  }
+  const netSink = createNetSink({
+    kv,
+    local: localStore,
+    pageId: `p${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+  });
+  await netSink.load();
+  const recordNet = netSink.record;
+  const flushNet = () => void netSink.flush();
+  // 画面遷移・終了・非表示のときは、未保存分をすぐ退避する(5秒のタイマーを待たない)
+  win.addEventListener('pagehide', flushNet);
+  const onHiddenFlush = () => {
+    if (doc.visibilityState === 'hidden') flushNet();
+  };
+  doc.addEventListener('visibilitychange', onHiddenFlush);
+  let presetMsg = '';
+  let presetNameDraft = '';
+  const observe = (o: { title: string; variants: { id: number; name: string; price: number | null }[] }): void => {
+    const today = toJst(now()).date;
+    let next = overlay;
+    for (const v of o.variants) next = applyObservation(next, { variantId: v.id, title: o.title, variantName: v.name, price: v.price }, today);
+    if (next === overlay) return;
+    overlay = next;
+    void kv.set('catalog-overlay', overlay);
+  };
 
   let screen: Screen = 'main';
   let warnings: string[] = [];
@@ -156,6 +197,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   let settingsDraft: Record<string, string | boolean> | null = null;
   /** 2つ目以降のアイテムの、打ちかけの内容(null なら、保存してある内容を表示する) */
   let itemsDraft: ItemRow[] | null = null;
+  /** 設定画面の「詳細設定」を、利用者が開いたか */
+  let detailsOpen = false;
   let settingsDirty = false;
   // ライセンス認証の状態
   const license = d.license ?? null;
@@ -190,9 +233,6 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       prefs = { ...prefs, expanded: true };
       void savePrefs();
       void refresh(true);
-    },
-    onSoundFailed: () => {
-      addWarning('通知音を鳴らせませんでした。画面の表示でお知らせします(本体の消音スイッチ・音量も確認してください)。');
     },
     openLive: (url) => win.location.assign(url),
     openDemo: () => {
@@ -299,7 +339,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   }
   /** 画面の回転・大きさの変化: 覚えている位置に置き直す(はみ出さないように) */
   function onViewportChange(): void {
-    if (press?.moved) return;
+    // 指を離した通知が届かず press が残っても、10秒たてば無効(onPillDown と同じ基準)。残ったままだと回転で置き直されない
+    if (press?.moved && Date.now() - press.at < 10_000) return;
     const el = q('expand');
     if (el) placePill(el);
   }
@@ -326,8 +367,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     const c = (id: string) => layer.querySelector<HTMLInputElement>(`[data-testid="${id}"]`)?.checked ?? false;
     if (!layer.querySelector('[data-testid="f-url"]')) return;
     settingsDraft = {
-      'f-url': g('f-url'), 'f-qty': g('f-qty'), 'f-max': g('f-max'), 'f-time': g('f-time'), 'f-lead': g('f-lead'),
-      'f-keyword': g('f-keyword'), 'f-options': g('f-options'), 'f-auto': c('f-auto'),
+      'f-url': g('f-url'), 'f-qty': g('f-qty'), 'f-max': g('f-max'), 'f-time': g('f-time'),
+      'f-keyword': g('f-keyword'), 'f-options': g('f-options'), 'f-auto': c('f-auto'), 'f-first-scope': g('f-first-scope') || 'wanted',
     };
     readRows();
   }
@@ -337,11 +378,17 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     const els = [...layer.querySelectorAll<HTMLElement>('[data-item-row]')];
     if (!layer.querySelector('[data-testid="item-add"]')) return;
     const g = (el: HTMLElement, k: string) => el.querySelector<HTMLInputElement>(`[data-k="${k}"]`)?.value ?? '';
-    itemsDraft = els.map((el) => ({ keyword: g(el, 'keyword'), detail: g(el, 'detail'), quantity: g(el, 'qty'), url: g(el, 'url') }));
+    itemsDraft = els.map((el) => ({
+      keyword: g(el, 'keyword'),
+      detail: g(el, 'detail'),
+      quantity: g(el, 'qty'),
+      url: g(el, 'url'),
+      ...(el.querySelector<HTMLInputElement>('[data-k="backup"]')?.checked && !el.querySelector<HTMLInputElement>('[data-k="backup"]')?.disabled ? { backup: true } : {}),
+    }));
   }
   const rowsOf = (s: AppState): ItemRow[] =>
     itemsDraft ??
-    (s.product?.items ?? []).slice(1).map((it) => ({ keyword: it.keyword, detail: it.detail.join('、'), quantity: String(it.quantity), url: it.url ?? '' }));
+    (s.product ? productItems(s.product).slice(1) : []).map(itemToDraft);
 
   // ---------------------------------------------------------------- 描画
   function render() {
@@ -600,26 +647,28 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     return `
       ${noticeHtml}${warnHtml}
       ${tierHtml()}
-      <div style="margin-top:8px"><span class="badge ${v.tone}" data-testid="status">${esc(v.label)}</span></div>
-      <p class="detail" data-testid="detail">${esc(v.detail)}</p>
-      ${activeProgress() ? `<p class="progress" role="status" aria-live="polite" data-testid="progress">${esc(activeProgress()!.text)}</p>` : ''}
+      <section class="statusbar" data-tone="${v.tone}" data-testid="statusbar">
+        <div class="st-label">いまの状態</div>
+        <span class="badge ${v.tone}" data-testid="status">${esc(v.label)}</span>
+        <p class="detail" data-testid="detail">${esc(v.detail)}</p>
+        ${activeProgress() ? `<p class="progress" role="status" aria-live="polite" data-testid="progress">${esc(activeProgress()!.text)}</p>` : ''}
+      </section>
       <div class="name" data-testid="product-name">${p ? esc(p.name) : '商品が未設定です'}</div>
       <div class="clock">現在 <span data-testid="clock">--:--:--</span>(日本時間)</div>
       <div class="count" data-testid="countdown" aria-label="販売開始までの残り時間">--:--:--</div>
       <div class="grid">
         <div>希望数量 <b data-testid="qty">${p ? p.quantity : '-'}</b></div>
         <div>価格上限 <b data-testid="max">${p ? esc(yen(p.maxPrice)) : '-'}</b></div>
-        <div>通知音 <b data-testid="sound">${s.settings.soundEnabled ? 'ON' : 'OFF'}</b></div>
         <div>販売開始 <b>${esc(s.settings.saleTime)}</b></div>
         <div>自動購入 <b data-testid="auto">${s.settings.autoPurchase ? 'ON' : 'OFF'}</b></div>
       </div>
       <div class="row">
-        <button class="b" data-testid="start" ${running ? 'disabled' : ''}>開始</button>
+        <button class="b go" data-testid="start" ${running ? 'disabled' : ''}>開始</button>
         <button class="b stop" data-testid="stop" ${running ? '' : 'disabled'}>停止</button>
       </div>
       <div class="row">
         <button class="b sub small" data-testid="open-product" ${p ? '' : 'disabled'}>商品ページを開く</button>
-        <button class="b pink small" data-testid="demo">デモを体験</button>
+        <button class="b rehearsal small" data-testid="demo"${running ? ' disabled' : ''}>操作リハーサル(模擬のお店)</button>
       </div>
       <p class="note">Safariを開いたまま、画面を点けておいてください。画面ロック・他のアプリ・別タブにいる間は動作を保証できません。購入の決済は必ずご自身で行います。</p>`;
   }
@@ -641,17 +690,13 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       warnings = ['ライセンス認証が必要です。'];
       return void (await refresh(true));
     }
-    // iOS の音声再生はユーザー操作の中でしか許可されない。最初に(待たずに)準備する。
-    const unlocking = feedback.unlock();
     warnings = [];
     const r = await rt.call({ t: 'start', mode: 'live' });
-    const audio = await unlocking;
     if (!r.ok) {
       warnings = [r.message ?? '開始できませんでした。設定を確認してください。'];
       screen = 'settings';
     } else {
       void feedback.acquireWakeLock();
-      if (audio !== 'running') warnings = ['通知音を準備できませんでした。画面の表示でお知らせします。'];
     }
     await refresh(true);
     if (r.ok) ensureController('開始ボタン', true);
@@ -683,16 +728,17 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     keyword: string;
     detail: string;
     qty: string;
+    backup?: boolean;
   }
   let catRows: CatRow[] | null = null;
   function catRowsOf(p: Product | null): CatRow[] {
     if (catRows) return catRows;
-    const toRow = (variantId: number | undefined, keyword: string, detail: string[], qty: number): CatRow => {
+    const toRow = (variantId: number | undefined, keyword: string, detail: string[], qty: number, backup = false): CatRow => {
       const item = variantId ? catalogById(variantId) : undefined;
-      return { cat: item ? String(item.variantId) : keyword.trim() ? 'other' : '', keyword: item ? catalogKeyword(item) : keyword, detail: item ? '' : detail.join('、'), qty: String(qty || 1) };
+      return { cat: item ? String(item.variantId) : keyword.trim() ? 'other' : '', keyword: item ? catalogKeyword(item) : keyword, detail: item ? '' : detail.join('、'), qty: String(qty || 1), ...(backup ? { backup: true } : {}) };
     };
     if (!p) return [{ cat: '', keyword: '', detail: '', qty: '1' }];
-    if ((p.items?.length ?? 0) >= 2) return (p.items ?? []).map((it) => toRow(it.variantId, it.keyword, it.detail, it.quantity));
+    if ((p.items?.length ?? 0) >= 2) return (p.items ?? []).map((it) => toRow(it.variantId, it.keyword, it.detail, it.quantity, it.backup === true));
     return [toRow(p.variantId, p.titleKeyword ?? '', p.optionKeywords ?? [], p.quantity)];
   }
   const catItemsOf = (rows: CatRow[]): ProductItem[] =>
@@ -700,9 +746,9 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       .map((r): ProductItem | null => {
         const item = /^\d+$/.test(r.cat) ? catalogById(Number(r.cat)) : undefined;
         const quantity = Number(r.qty || '1');
-        if (item) return { keyword: catalogKeyword(item), detail: [], quantity, variantId: item.variantId };
+        if (item) return { keyword: catalogKeyword(item), detail: [], quantity, variantId: item.variantId, ...(r.backup ? { backup: true } : {}) };
         if (r.cat === 'other' && parseKeywordLines(r.keyword).length > 0)
-          return { keyword: parseKeywordLines(r.keyword).join('\n'), detail: r.detail.split(/[、,，\n]/).map((x) => x.trim()).filter(Boolean), quantity };
+          return draftToItem({ keyword: r.keyword, detail: r.detail, quantity: String(quantity), url: '', ...(r.backup ? { backup: true } : {}) });
         return null;
       })
       .filter((x): x is ProductItem => x !== null);
@@ -713,11 +759,12 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     return `${CATALOG_TOP}cart/${items.map((it) => `${it.variantId}:${it.quantity}`).join(',')}`;
   }
   function catOptionsHtml(sel: string): string {
-    const groups = [...new Set(CATALOG.map((c) => c.group))];
+    const cat = mergedCatalog(overlay);
+    const groups = [...new Set(cat.map((c) => c.group))];
     return (
       `<option value=""${sel === '' ? ' selected' : ''}>選んでください</option>` +
       groups
-        .map((g) => `<optgroup label="${esc(g)}">${CATALOG.filter((c) => c.group === g).map((c) => `<option value="${c.variantId}"${String(c.variantId) === sel ? ' selected' : ''}>${esc(c.name)}(${esc(c.code)})${c.price !== null ? ` ¥${c.price.toLocaleString('ja-JP')}` : ''}</option>`).join('')}</optgroup>`)
+        .map((g) => `<optgroup label="${esc(g)}">${cat.filter((c) => c.group === g).map((c) => `<option value="${c.variantId}"${String(c.variantId) === sel ? ' selected' : ''}>${esc(c.name)}(${esc(c.code)})${c.price !== null ? ` ¥${c.price.toLocaleString('ja-JP')}` : ''}</option>`).join('')}</optgroup>`)
         .join('') +
       `<option value="other"${sel === 'other' ? ' selected' : ''}>その他(商品名を自分で入力する)</option>`
     );
@@ -725,16 +772,22 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   function catalogBlockHtml(p: Product | null, e: (k: string) => string): string {
     const rows = catRowsOf(p);
     return `<p class="note" style="margin:0 0 4px" data-testid="cat-note">買いたい商品を選んでください(${MAX_ITEMS}個まで)。販売開始後、一覧に出た商品のうち買えるものを、まとめて1つのチェックアウトに入れます(売り切れの商品は入れません)。</p>
+      <div class="f" data-testid="cat-search-box">
+        <label class="f" style="margin:0">商品名・型番で探す(表記ゆれは吸収。型番は完全一致)<input type="text" autocomplete="off" data-testid="cat-search" placeholder="例: 極み・鮨 / Z072-2"></label>
+        <div class="row" style="margin:4px 0"><button class="b sub small" data-testid="cat-search-go">探す</button></div>
+        <div data-testid="cat-search-result" role="status" class="note" style="margin:0"></div>
+      </div>
       <div data-testid="cat-rows">${rows
         .map(
           (r, i) => `<div class="item" data-cat-row="${i}" data-testid="cat-row-${i}" style="border:1px solid #ddd;border-radius:8px;padding:6px 8px;margin:6px 0">
-        <div style="display:flex;justify-content:space-between;align-items:center"><b>${i + 1}つ目の商品</b>${rows.length > 1 ? `<button class="b sub small" data-testid="cat-del-${i}" data-cat-del="${i}">削除</button>` : ''}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center"><b>${i + 1}つ目の商品</b><span>${rows.length > 1 ? `<button class="b sub small" data-testid="cat-up-${i}" data-cat-move="${i}" data-dir="-1" aria-label="上へ"${i === 0 ? ' disabled' : ''}>↑</button> <button class="b sub small" data-testid="cat-down-${i}" data-cat-move="${i}" data-dir="1" aria-label="下へ"${i === rows.length - 1 ? ' disabled' : ''}>↓</button> <button class="b sub small" data-testid="cat-del-${i}" data-cat-del="${i}">削除</button>` : ''}</span></div>
         <label class="f">商品名<select data-k="cat" data-testid="cat-sel-${i}" style="width:100%;font:inherit;padding:8px">${catOptionsHtml(r.cat)}</select></label>
         <div data-k="custom" data-testid="cat-custom-${i}" style="${r.cat === 'other' ? '' : 'display:none'}">
           <label class="f">商品名(自分で入力)<input type="text" autocomplete="off" data-k="keyword" data-testid="cat-kw-${i}" value="${esc(r.keyword)}"></label>
-          <label class="f">種類(任意。「、」で区切ると左が優先)<input type="text" autocomplete="off" data-k="detail" data-testid="cat-detail-${i}" value="${esc(r.detail)}"></label>
+          <label class="f">種類(任意。改行・「、」・カンマで区切れます。書いた順が優先)<textarea rows="2" autocomplete="off" data-k="detail" data-testid="cat-detail-${i}" style="width:100%;box-sizing:border-box;font:inherit;padding:8px">${esc(r.detail)}</textarea></label>
         </div>
         <label class="f">個数<input type="number" inputmode="numeric" min="1" max="99" data-k="qty" data-testid="cat-qty-${i}" value="${esc(r.qty)}"></label>
+        ${i > 0 ? `<label class="f" style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-k="backup" data-testid="cat-backup-${i}"${r.backup && !rows[i - 1]?.backup ? ' checked' : ''}${rows[i - 1]?.backup ? ' disabled' : ''}><span>${BK_HINT}</span></label>` : ''}
       </div>`,
         )
         .join('')}</div>
@@ -756,8 +809,9 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     if (!box) return;
     const read = (): CatRow[] =>
       [...box.querySelectorAll<HTMLElement>('[data-cat-row]')].map((el) => {
-        const g = (k: string) => el.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-k="${k}"]`)?.value ?? '';
-        return { cat: g('cat'), keyword: g('keyword'), detail: g('detail'), qty: g('qty') };
+        const g = (k: string) => el.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(`[data-k="${k}"]`)?.value ?? '';
+        const bk = el.querySelector<HTMLInputElement>('[data-k="backup"]');
+        return { cat: g('cat'), keyword: g('keyword'), detail: g('detail'), qty: g('qty'), ...(bk?.checked && !bk.disabled ? { backup: true } : {}) };
       });
     const syncUrl = () => {
       const u = q<HTMLInputElement>('f-url');
@@ -784,12 +838,48 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       syncUrl();
     });
     box.addEventListener('click', (ev) => {
+      const mv = (ev.target as HTMLElement).closest<HTMLElement>('[data-cat-move]');
+      if (mv) {
+        catRows = moveItem(read(), Number(mv.getAttribute('data-cat-move')), Number(mv.getAttribute('data-dir')) as -1 | 1);
+        settingsDirty = true;
+        render();
+        return;
+      }
       const del = (ev.target as HTMLElement).closest<HTMLElement>('[data-cat-del]');
       if (!del) return;
       const i = Number(del.getAttribute('data-cat-del'));
       catRows = read().filter((_, j) => j !== i);
       settingsDirty = true;
       render();
+    });
+    /** 探して選ぶ: 1件に決まるときだけ自動で入れる。曖昧なときは、候補を出して、自分で選んでもらう(自動では選ばない) */
+    const pick = (variantId: number) => {
+      const rows = read();
+      const at = rows.findIndex((r) => r.cat === '');
+      const row: CatRow = { cat: String(variantId), keyword: '', detail: '', qty: '1' };
+      if (at >= 0) rows[at] = { ...row, qty: rows[at]!.qty || '1' };
+      else if (rows.length < MAX_ITEMS) rows.push(row);
+      else return;
+      catRows = rows;
+      settingsDirty = true;
+      render();
+    };
+    on('cat-search-go', 'click', () => {
+      const out = q('cat-search-result');
+      if (!out) return;
+      const r = searchCatalog(q<HTMLInputElement>('cat-search')?.value ?? '', mergedCatalog(overlay));
+      if (r.matches.length === 0) {
+        out.textContent = '見つかりませんでした。言葉を変えるか、「その他」で商品名を入力してください。';
+      } else if (r.auto) {
+        out.textContent = `「${r.auto.name}(${r.auto.code})」を選びました。`;
+        pick(r.auto.variantId);
+      } else {
+        out.innerHTML = `${r.matches.length}件に当てはまり、1つに決められません(自動では選びません)。候補から選んでください。<div data-testid="cat-candidates">${r.matches
+          .slice(0, 12)
+          .map((c) => `<button class="b sub small" style="display:block;width:100%;margin:4px 0;text-align:left;font-weight:600" data-testid="cat-cand-${c.variantId}" data-pick="${c.variantId}">${esc(c.name)}(${esc(c.code)})</button>`)
+          .join('')}</div>`;
+        for (const b of out.querySelectorAll<HTMLElement>('[data-pick]')) b.addEventListener('click', () => pick(Number(b.getAttribute('data-pick'))));
+      }
     });
     on('mode-manual', 'click', () => {
       manualMode = true;
@@ -813,6 +903,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     const lock = free ? ' disabled' : '';
     const tag = free ? ' <span class="paid-only" data-testid="paid-only">有料版限定</span>' : '';
     const e = (k: string) => `<div class="err" data-testid="err-${k}" role="alert">${esc(fieldErrors[k] ?? '')}</div>`;
+    // 詳細は、ふだんは折り畳む。中身がある・エラーがある・自分で開いたときは開いておく
+    const detailOpen = detailsOpen || (p?.optionKeywords?.length ?? 0) > 0 || (p?.items?.length ?? 0) >= 2 || rowsOf(s).length > 0 || !!fieldErrors['optionKeywords'] || !!fieldErrors['items'];
     return `
       ${tierHtml()}${licenseCardHtml()}
       ${settingsFlash ? `<div class="notice" role="status" data-testid="flash">${esc(settingsFlash)}</div>` : ''}
@@ -825,32 +917,31 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <button class="b sub small" data-testid="from-page" style="width:100%;margin-top:6px"${lock}>いま開いているページから登録</button>
       <p class="note" style="margin:0 0 4px" data-testid="url-note">${esc(PROFILE.urlNote)}</p>
       <label class="f" data-testid="kw-wrap">商品名(複数のときは、1行に1つ。上が優先。どれか1つを含む商品を開く)${tag}<textarea rows="2" data-testid="f-keyword" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${PROFILE.keywordPlaceholder}"${lock}>${free ? esc('無料版は商品の指定ができません(ランダムに1つ購入します)') : esc(dv('f-keyword', p?.titleKeyword ?? ''))}</textarea>${e('titleKeyword')}</label>
-      <label class="f">種類(任意。1行に1つ。上が優先。売り切れの種類は飛ばす。空なら、最初から選ばれているもの)${tag}<textarea rows="3" data-testid="f-options" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '' : PROFILE.optionPlaceholder}"${lock}>${free ? '' : esc(dv('f-options', (p?.optionKeywords ?? []).join('\n')))}</textarea>${e('optionKeywords')}</label>
       <label class="f">希望数量${tag}<input type="number" inputmode="numeric" min="1" max="99" data-testid="f-qty" value="${esc(free ? String(FREE_QUANTITY) : dv('f-qty', String(p?.quantity ?? 1)))}"${lock}>${e('quantity')}</label>
       <label class="f">価格の上限(円・1点あたり。空欄で上限なし)<input type="number" inputmode="numeric" min="1" data-testid="f-max" value="${esc(dv('f-max', String(p?.maxPrice ?? '')))}">${e('maxPrice')}</label>
-      <h3>ほかのアイテム(2つ目以降・任意)${tag}</h3>
+      <details data-testid="detail-box" style="margin:8px 0"${detailOpen ? ' open' : ''}>
+        <summary data-testid="detail-toggle" style="cursor:pointer;font-weight:bold;padding:6px 0">詳細設定(種類の指定・ほかのアイテム)</summary>
+      <label class="f">種類(任意。改行・「、」・カンマで区切れます。書いた順が優先。売り切れの種類は飛ばす。空なら、最初から選ばれているもの)${tag}<textarea rows="3" data-testid="f-options" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '' : PROFILE.optionPlaceholder}"${lock}>${free ? '' : esc(dv('f-options', (p?.optionKeywords ?? []).join('\n')))}</textarea>${e('optionKeywords')}</label>
+      <h4 style="margin:10px 0 4px">ほかのアイテム(2つ目以降・任意)${tag}</h4>
       ${free ? '<p class="note" style="margin:0 0 4px" data-testid="items-free">2つ目以降の商品の登録は、有料版で使えます。</p>' : `<p class="note" style="margin:0 0 4px" data-testid="items-note">${esc(PROFILE.itemsNote)}</p>`}
       ${(free ? [] : rowsOf(s))
         .map(
           (r, i) => `<div class="item" data-item-row="${i}" data-testid="item-${i}" style="border:1px solid #ddd;border-radius:8px;padding:6px 8px;margin:6px 0">
-        <div style="display:flex;justify-content:space-between;align-items:center"><b>${i + 2}つ目</b><button class="b sub small" data-testid="item-remove-${i}" data-i="${i}">削除</button></div>
+        <div style="display:flex;justify-content:space-between;align-items:center"><b>${i + 2}つ目</b><span><button class="b sub small" data-testid="item-up-${i}" data-i="${i}" data-dir="-1" aria-label="上へ"${i === 0 ? ' disabled' : ''}>↑</button> <button class="b sub small" data-testid="item-down-${i}" data-i="${i}" data-dir="1" aria-label="下へ"${i === rowsOf(s).length - 1 ? ' disabled' : ''}>↓</button> <button class="b sub small" data-testid="item-remove-${i}" data-i="${i}">削除</button></span></div>
         <label class="f">商品名<input type="text" autocomplete="off" data-k="keyword" data-testid="item-keyword-${i}" value="${esc(r.keyword)}"></label>
-        <label class="f">詳細(任意。種類・キャラクターなど。「、」で区切ると左が優先)<input type="text" autocomplete="off" data-k="detail" data-testid="item-detail-${i}" value="${esc(r.detail)}"></label>
+        <label class="f">詳細(任意。種類・キャラクターなど。改行・「、」・カンマで区切れます。書いた順が優先)<textarea rows="2" autocomplete="off" data-k="detail" data-testid="item-detail-${i}" style="width:100%;box-sizing:border-box;font:inherit;padding:8px">${esc(r.detail)}</textarea></label>
         <label class="f">個数<input type="number" inputmode="numeric" min="1" max="99" data-k="qty" data-testid="item-qty-${i}" value="${esc(r.quantity)}"></label>
         <label class="f">商品ページのURL(${PROFILE.itemUrlRequired ? '必須' : '任意'})<input type="url" inputmode="url" autocomplete="off" data-k="url" data-testid="item-url-${i}" value="${esc(r.url)}"></label>
+        <label class="f" style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-k="backup" data-testid="item-backup-${i}"${r.backup && !(i > 0 && rowsOf(s)[i - 1]?.backup) ? ' checked' : ''}${i > 0 && rowsOf(s)[i - 1]?.backup ? ' disabled' : ''}><span>${BK_HINT}</span></label>
       </div>`,
         )
         .join('')}
       ${e('items')}
       ${free ? '' : '<div class="row"><button class="b sub small" data-testid="item-add">+ アイテムを追加</button><button class="b sub small" data-testid="item-from-page">いま開いている商品ページをアイテムに追加</button></div>'}`}
+      </details>
+      ${firstScopeHtml(s, e)}
       <h3>販売開始</h3>
       <label class="f">販売開始時刻(日本時間)<input type="time" data-testid="f-time" value="${esc(dv('f-time', s.settings.saleTime))}">${e('saleTime')}</label>
-      <label class="f">何分前に知らせるか(0〜120)<input type="number" inputmode="numeric" min="0" max="120" data-testid="f-lead" value="${esc(dv('f-lead', String(s.settings.leadMinutes)))}">${e('leadMinutes')}</label>
-      <h3>通知</h3>
-      <label class="sw"><input type="checkbox" data-testid="f-sound" ${s.settings.soundEnabled ? 'checked' : ''}>通知音を鳴らす</label>
-      <label class="sw"><input type="checkbox" data-testid="f-notify-lead" ${s.settings.notifyLead ? 'checked' : ''}>販売開始の前に知らせる</label>
-      <label class="sw"><input type="checkbox" data-testid="f-notify-stock" ${s.settings.notifyStock ? 'checked' : ''}>在庫ありを見つけたら知らせる</label>
-      <div class="row"><button class="b sub small" data-testid="sound-test">通知音をテスト</button></div>
       <h3>自動購入(本番のお店・自己責任)</h3>
       <div class="autowarn" role="note" data-testid="auto-notice">
         ${esc(PROFILE.autoNoticeHow)}<br>
@@ -859,11 +950,98 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       </div>
       <label class="sw"><input type="checkbox" data-testid="f-auto" ${dc('f-auto', !!s.settings.autoPurchase) ? 'checked' : ''}>上の注意を読んで、自動購入をオンにする</label>
       <div class="row"><button class="b" data-testid="save">設定を保存</button></div>
-      <div class="row"><button class="b sub small" data-testid="reset">${confirmReset ? '本当に初期化する(もう一度タップ)' : '設定を初期化'}</button></div>`;
+      ${presetsHtml(s)}
+      <div class="row"><button class="b ghost small" data-testid="reset">${confirmReset ? '本当に初期化する(もう一度タップ)' : '設定を初期化'}</button></div>`;
+  }
+
+  /** 初回商品の範囲(有料版・Mellojoy のみ。1か所)。既定は「希望商品のみ」(旧設定) */
+  function firstScopeHtml(s: AppState, e: (k: string) => string): string {
+    if (isFree() || PROFILE.id !== 'mellojoy') return '';
+    const cur = dv('f-first-scope', s.product?.firstScope === 'all' ? 'all' : 'wanted');
+    return `<h3>初回商品の範囲</h3>
+      <label class="f">最初にチェックアウトへ進める商品
+        <select data-testid="f-first-scope" style="width:100%;box-sizing:border-box;font:inherit;padding:8px">
+          <option value="wanted"${cur === 'all' ? '' : ' selected'}>希望商品のみ(これまでの設定・既定)</option>
+          <option value="all"${cur === 'all' ? ' selected' : ''}>一覧の全商品(希望品が買えないときだけ)</option>
+        </select>${e('firstScope')}
+      </label>
+      <p class="note" style="margin:0 0 4px" data-testid="first-scope-note">「一覧の全商品」: 希望品が買えないとき、お店の一覧で買える最初の1種類を、1個だけ仮にチェックアウトへ進めます(希望外の商品です)。希望品が同時に買えるときは希望品が先です。順番待ちの間に希望品が買える状態になれば、仮の1個だけ外して希望品にします。順番の保持は保証されません。待機列や制限は避けません。</p>`;
+  }
+
+  /** 購入設定プリセット(この端末の中だけ)。保存するのは、いま「保存」してある設定。読み込んでも開始せず、自動購入は変えない */
+  function presetsHtml(s: AppState): string {
+    const running = s.run.running;
+    return `<details data-testid="presets-box" style="margin:8px 0"${presets.length > 0 || presetMsg ? ' open' : ''}>
+      <summary style="cursor:pointer;font-weight:bold;padding:6px 0">購入設定のプリセット(${presets.length}件)</summary>
+      <p class="note" style="margin:0 0 4px">いま入力している商品・数量・価格上限・本命/予備・並び順・販売時刻を、名前を付けて、この端末に残します。読み込んでも「開始」はしません。自動購入のオン/オフは、プリセットでは変わりません(秘密・通知の項目も入りません)。${isFree() ? '無料版は、価格上限と販売時刻だけ読み込みます。' : ''}</p>
+      ${presetMsg ? `<div class="notice" role="status" data-testid="preset-msg">${esc(presetMsg)}</div>` : ''}
+      <label class="f">プリセットの名前(${30}文字まで。同じ名前は上書き)<input type="text" autocomplete="off" maxlength="30" data-testid="preset-name" value="${esc(presetNameDraft)}"></label>
+      <div class="row"><button class="b sub small" data-testid="preset-save">いまの入力内容を、プリセットに保存(本設定は変えません)</button></div>
+      <ul class="plain" data-testid="preset-list" style="list-style:none;padding:0">${presets
+        .map(
+          (p, i) => `<li style="border:1px solid #ddd;border-radius:8px;padding:6px 8px;margin:6px 0" data-testid="preset-${i}">
+        <b>${esc(p.name)}</b><br><span class="note">${p.items.length}商品・${esc(yen(p.maxPrice))}・${esc(p.saleTime)}${p.items.some((it) => it.backup) ? '・予備あり' : ''}</span>
+        <div class="row" style="margin:4px 0 0"><button class="b sub small" data-testid="preset-load-${i}" data-name="${esc(p.name)}"${running ? ' disabled' : ''}>読み込む(開始しません)</button><button class="b ghost small" data-testid="preset-del-${i}" data-name="${esc(p.name)}">削除</button></div></li>`,
+        )
+        .join('')}</ul>
+      ${running ? '<p class="note">実行中は読み込めません。停止してから読み込んでください。</p>' : ''}
+    </details>`;
+  }
+
+  function wirePresets(s: AppState, compose: () => { product: Product | null; settings: Settings } | null) {
+    const done = (msg: string) => {
+      presetMsg = msg;
+      render();
+    };
+    on('preset-save', 'click', async () => {
+      const name = q<HTMLInputElement>('preset-name')?.value ?? '';
+      presetNameDraft = name;
+      // 入力中の内容を検証し、そのままプリセットに保存する。本設定(保存済みの商品・設定)と自動購入は変えない
+      const c = compose();
+      if (!c) {
+        presetMsg = '入力内容に誤りがあるため、プリセットに保存していません(赤字の項目を直してください)。';
+        return render();
+      }
+      const r = savePreset(presets, name, c.product, c.settings, new Date(now()).toISOString());
+      if (!r.ok) return done(r.message);
+      presets = r.presets;
+      await kv.set('presets', presets);
+      presetNameDraft = '';
+      done(`プリセット「${name.trim().slice(0, 30)}」を、いまの入力内容で保存しました。本設定は変えていません(「設定を保存」を押すまで、実行に使う設定はそのままです)。`);
+    });
+    for (const b of layer.querySelectorAll<HTMLButtonElement>('[data-testid^="preset-load-"]')) {
+      b.addEventListener('click', async () => {
+        const p = presets.find((x) => x.name === b.dataset['name']);
+        if (!p) return;
+        if (s.run.running) return done('実行中は読み込めません。停止してから読み込んでください。');
+        const out = applyPreset(p, { product: s.product, settings: s.settings }, isFree());
+        if (out.product && !isFree()) {
+          const pv = validateProduct(out.product, [], 'https://demo.stock-assist.invalid');
+          if (!pv.ok) return done(`このプリセットは、いまの条件では読み込めません(${Object.values(pv.errors).join(' / ')})。`);
+        }
+        if (out.product) await rt.call({ t: 'saveProduct', product: out.product });
+        await rt.call({ t: 'saveSettings', settings: out.settings });
+        settingsDraft = null;
+        itemsDraft = null;
+        catRows = null;
+        manualMode = null;
+        settingsDirty = false;
+        presetMsg = `プリセット「${p.name}」を読み込みました。開始はしていません。自動購入は「${out.settings.autoPurchase ? 'ON' : 'OFF'}」のままです(プリセットでは変わりません)。`;
+        await refresh(true);
+      });
+    }
+    for (const b of layer.querySelectorAll<HTMLButtonElement>('[data-testid^="preset-del-"]')) {
+      b.addEventListener('click', async () => {
+        presets = deletePreset(presets, b.dataset['name'] ?? '');
+        await kv.set('presets', presets);
+        done('プリセットを削除しました。');
+      });
+    }
   }
 
   function wireSettings(s: AppState) {
     wireLicenseCard();
+    wirePresets(s, () => compose());
     wireTier();
     wireCatalog();
     const val = (id: string) => (q<HTMLInputElement>(id)?.value ?? '').trim();
@@ -897,6 +1075,16 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       (root.activeElement as HTMLElement | null)?.blur?.();
       render();
     };
+    const box = layer.querySelector<HTMLDetailsElement>('[data-testid="detail-box"]');
+    box?.addEventListener('toggle', () => {
+      detailsOpen = box.open;
+    });
+    for (const b of layer.querySelectorAll<HTMLButtonElement>('[data-testid^="item-up-"], [data-testid^="item-down-"]')) {
+      b.addEventListener('click', () => {
+        readRows();
+        rerenderRows(moveItem(itemsDraft ?? [], Number(b.dataset['i']), Number(b.dataset['dir']) as -1 | 1));
+      });
+    }
     on('item-add', 'click', () => {
       readRows();
       const rows = itemsDraft ?? [];
@@ -904,7 +1092,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
         warnings = [`アイテムは${MAX_ITEMS}個までです`];
         return rerenderRows();
       }
-      rerenderRows([...rows, { keyword: '', detail: '', quantity: '1', url: '' }]);
+      rerenderRows([...rows, emptyDraft()]);
     });
     for (const b of layer.querySelectorAll<HTMLButtonElement>('[data-testid^="item-remove-"]')) {
       b.addEventListener('click', () => {
@@ -938,14 +1126,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       warnings = [];
       rerenderRows([...rows, { keyword: title, detail: '', quantity: '1', url }]);
     });
-    on('sound-test', 'click', async () => {
-      await feedback.unlock();
-      const ok = await feedback.beep();
-      feedback.vibrate();
-      settingsFlash = ok ? '通知音を鳴らしました。聞こえない場合は、消音スイッチと音量を確認してください。' : '通知音を鳴らせませんでした。画面の表示でお知らせします。';
-      render();
-    });
-    on('save', 'click', async () => {
+    /** いまの入力内容を組み立てて検証する(保存はしない)。誤りがあれば画面に出して null */
+    const compose = (): { product: Product | null; settings: Settings } | null => {
       const maxRaw = val('f-max');
       const url = val('f-url');
       const free = isFree();
@@ -961,63 +1143,52 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       const catItems = useCatalog() ? catItemsOf(catRowsOf(s.product)) : null;
       const catProduct: Product | null =
         catItems && catItems.length > 0
-          ? {
-              id: s.product?.id ?? 'p1',
-              name: `${(catItems[0]!.variantId ? catalogById(catItems[0]!.variantId)?.name : null) ?? catItems[0]!.keyword.split('\n')[0]}${catItems.length > 1 ? ` ほか${catItems.length - 1}件` : ''}`.slice(0, 80),
-              url: CATALOG_TOP,
-              quantity: catItems[0]!.quantity,
-              maxPrice: maxRaw === '' ? null : Number(maxRaw),
-              enabled: true,
-              titleKeyword: catItems[0]!.keyword,
-              ...(catItems[0]!.detail.length > 0 ? { optionKeywords: catItems[0]!.detail } : {}),
-              ...(catItems[0]!.variantId ? { variantId: catItems[0]!.variantId } : {}),
-              ...(catItems.length > 1 ? { items: catItems } : {}),
-            }
+          ? applyItems(
+              {
+                id: s.product?.id ?? 'p1',
+                name: `${(catItems[0]!.variantId ? catalogById(catItems[0]!.variantId)?.name : null) ?? catItems[0]!.keyword.split('\n')[0]}${catItems.length > 1 ? ` ほか${catItems.length - 1}件` : ''}`.slice(0, 80),
+                url: CATALOG_TOP,
+                quantity: catItems[0]!.quantity,
+                maxPrice: maxRaw === '' ? null : Number(maxRaw),
+                enabled: true,
+              },
+              catItems,
+            )
           : null;
       const urlSaved = url;
-      const product: Product | null = free
-        ? freeSaved
-        : catItems
-          ? catProduct
-          : urlSaved === ''
-          ? null
-          : {
-              id: s.product?.id ?? 'p1',
-              name: deriveProductName(urlSaved, q<HTMLTextAreaElement>('f-keyword')?.value ?? ''),
-              url: urlSaved,
-              quantity: Number(val('f-qty') || '1'),
-              maxPrice: maxRaw === '' ? null : Number(maxRaw),
-              enabled: true,
-              ...(parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').length > 0 ? { titleKeyword: parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').join('\n') } : {}),
-              ...(parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '').length > 0 ? { optionKeywords: parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '') } : {}),
-            };
       if (!free) readRows();
+      // 先頭の商品も、2つ目以降も、同じ変換(draftToItem)で作る。1つなら単品、2つ以上なら複数として保存(applyItems)
       const extra = (free || catItems ? [] : (itemsDraft ?? rowsOf(s)))
         .filter((r) => r.keyword.trim() || r.detail.trim() || r.url.trim())
-        .map((r): ProductItem => ({
-          keyword: parseKeywordLines(r.keyword).join('\n'),
-          detail: r.detail.split(/[、,，\n]/).map((x) => x.trim()).filter(Boolean),
-          quantity: Number(r.quantity || '1'),
-          ...(r.url.trim() ? { url: r.url.trim() } : {}),
-        }));
-      if (product && extra.length > 0) {
+        .map(draftToItem);
+      let product: Product | null;
+      if (free) product = freeSaved;
+      else if (catItems) product = catProduct;
+      else if (urlSaved === '') product = null;
+      else {
         let isPage = false;
         try {
-          isPage = findAdapter(product.url)?.productKey(new URL(product.url)) != null;
+          isPage = findAdapter(urlSaved)?.productKey(new URL(urlSaved)) != null;
         } catch {
           isPage = false;
         }
-        const first: ProductItem = { keyword: product.titleKeyword ?? '', detail: product.optionKeywords ?? [], quantity: product.quantity, ...(isPage ? { url: product.url } : {}) };
-        product.items = [first, ...extra];
-        product.name = `${product.name} ほか${extra.length}件`.slice(0, 80);
+        const kwRaw = q<HTMLTextAreaElement>('f-keyword')?.value ?? '';
+        const firstItem = draftToItem({ keyword: kwRaw, detail: q<HTMLTextAreaElement>('f-options')?.value ?? '', quantity: val('f-qty'), url: extra.length > 0 && isPage ? urlSaved : '' });
+        const base: Product = {
+          id: s.product?.id ?? 'p1',
+          name: deriveProductName(urlSaved, kwRaw),
+          url: urlSaved,
+          quantity: firstItem.quantity,
+          maxPrice: maxRaw === '' ? null : Number(maxRaw),
+          enabled: true,
+        };
+        product = applyItems(base, [firstItem, ...extra]);
+        if (extra.length > 0) product.name = `${product.name} ほか${extra.length}件`.slice(0, 80);
       }
+      if (product && !free && PROFILE.id === 'mellojoy' && q<HTMLSelectElement>('f-first-scope')?.value === 'all') product = { ...product, firstScope: 'all' };
       const settings: Settings = {
         saleTime: val('f-time'),
         days: s.settings.days,
-        leadMinutes: Number(val('f-lead') || '0'),
-        notifyLead: chk('f-notify-lead'),
-        notifyStock: chk('f-notify-stock'),
-        soundEnabled: chk('f-sound'),
         autoPurchase: chk('f-auto'),
       };
       fieldErrors = {};
@@ -1031,13 +1202,20 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       if (!sv.ok) fieldErrors = { ...fieldErrors, ...sv.errors };
       if (Object.keys(fieldErrors).length > 0) {
         settingsDraft = {
-          'f-url': val('f-url'), 'f-qty': val('f-qty'), 'f-max': val('f-max'), 'f-time': val('f-time'), 'f-lead': val('f-lead'),
-          'f-keyword': val('f-keyword'), 'f-options': q<HTMLTextAreaElement>('f-options')?.value ?? '', 'f-auto': chk('f-auto'),
+          'f-url': val('f-url'), 'f-qty': val('f-qty'), 'f-max': val('f-max'), 'f-time': val('f-time'),
+          'f-keyword': val('f-keyword'), 'f-options': q<HTMLTextAreaElement>('f-options')?.value ?? '', 'f-auto': chk('f-auto'), 'f-first-scope': val('f-first-scope') || 'wanted',
         };
         settingsFlash = '';
         warnings = ['入力内容を確認してください(赤字の項目)。'];
-        return render();
+        render();
+        return null;
       }
+      return { product, settings };
+    };
+    on('save', 'click', async () => {
+      const c = compose();
+      if (!c) return;
+      const { product, settings } = c;
       warnings = [];
       settingsDraft = null;
       itemsDraft = null;
@@ -1064,11 +1242,66 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     });
   }
 
+  /** 販売前の診断(通信はしない)と、ログからの失敗の分類 */
+  function diagnosisHtml(): string {
+    if (!state) return '';
+    const mark: Record<Check['level'], string> = { ok: '✅ OK', warn: '⚠️ 注意', ng: '❌ 要修正' };
+    const checks = preflight({ now: now(), settings: state.settings, product: state.product, run: state.run, flow: state.flow });
+    const f = classifyFailure(logs, state.run, state.flow);
+    return `<h3>販売前の診断</h3>
+      <ul class="diag" data-testid="preflight">${checks.map((c) => `<li data-level="${c.level}" data-id="${c.id}">${mark[c.level]} ${esc(c.label)}: ${esc(c.detail)}</li>`).join('')}</ul>
+      <h3>失敗の原因(ログから分類)</h3>
+      <div class="notice" data-testid="failure" data-category="${f.category}">
+        <b>${esc(f.label)}</b>${f.certain ? '' : '(ログに根拠がないため、判断できません)'}<br>
+        ${f.evidence.length > 0 ? `根拠: ${f.evidence.map(esc).join(' / ')}<br>` : ''}対処: ${esc(f.solution)}
+      </div>`;
+  }
+
+  /** 通信品質: お店へのHTTPリクエスト1回ごとの実測ms(既存の通信を測っただけ。経過時間とは別) */
+  function netHtml(): string {
+    const ms = (v: number) => (Number.isFinite(v) ? `${Math.round(v)}ms` : '-');
+    return `<h3>通信品質(1回の通信の所要ms)</h3>
+      <div class="notice" data-testid="net-quality">
+        <ul style="margin:4px 0;padding-left:18px">${NET_KINDS.map((k) => {
+          const m = summarize(netSink.view()[k]);
+          return `<li data-kind="${k}">${esc(NET_LABEL[k])}: ${m.count === 0 ? '記録なし' : `${m.count}件・中央値 ${ms(m.answered.median)}・最大 ${ms(m.answered.max)}・エラー ${m.httpErrors + m.errors}・タイムアウト ${m.timeouts}`}</li>`;
+        }).join('')}</ul>
+        <span class="note">上の「実測の所要時間」は、販売開始時刻からの経過です。こちらは、通信1回にかかった時間で、別のものです。直近${100}件(種別ごと)まで。URLや個人情報は残しません。追加の通信はしていません。</span>
+      </div>`;
+  }
+
+  /** 成績の集計: ログの実測の所要時間(種類別。新しい通信はしない)と、手で記録した結果 */
+  function scoreHtml(): string {
+    const b = scoreboard(logs, records);
+    const sec = (ms: number) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(2)}秒` : '-');
+    const kinds: DurationKind[] = ['detect', 'cart', 'queue', 'checkout', 'lag'];
+    return `<h3>成績(この端末の中だけ)</h3>
+      <div class="notice" data-testid="score">
+        <b>実測の所要時間(ログの記録。種類ごとに別々に集計)</b>
+        <ul style="margin:4px 0;padding-left:18px" data-testid="score-kinds">${kinds
+          .map((k) => `<li data-kind="${k}">${esc(DURATION_LABEL[k])}: ${b.kinds[k].count === 0 ? '記録なし' : `${b.kinds[k].count}回・中央値 ${sec(b.kinds[k].median)}・最速 ${sec(b.kinds[k].min)}・最遅 ${sec(b.kinds[k].max)}`}</li>`)
+          .join('')}</ul>
+        <b>結果(区別して数えます)</b>
+        <ul style="margin:4px 0;padding-left:18px" data-testid="score-outcomes">
+          <li>止まった・失敗(ログの記録): ${b.outcomes.failed}件</li>
+          <li>順番待ちの画面に着いた(まだ決済ではありません): ${b.outcomes.queued}回</li>
+          <li>チェックアウト画面に着いた(支払いの確定ではありません): ${b.outcomes.checkout}回</li>
+          <li>自分で記録: 買えた ${b.outcomes.bought}件・買えなかった ${b.outcomes.missed}件</li>
+        </ul>
+        ${b.products.length > 0 ? `<ul style="margin:6px 0 0;padding-left:18px" data-testid="score-products">${b.products.map((p) => `<li>${esc(p.name)}: 見つけた ${p.found}回${p.found > 0 ? `(中央値 ${sec(p.detect.median)})` : ''}・買えた ${p.bought}・買えなかった ${p.missed}</li>`).join('')}</ul>` : ''}
+      </div>
+      ${netHtml()}
+      <p class="note" style="margin:4px 0">購入が終わったら、結果を自分で記録してください(「${esc(state?.product?.name ?? '商品未設定')}」として記録します。ツールは、購入の完了を自動では判断しません)。</p>
+      <div class="row"><button class="b sub small" data-testid="rec-ok">買えた(記録)</button><button class="b sub small" data-testid="rec-ng">買えなかった(記録)</button><button class="b ghost small" data-testid="rec-clear"${records.length === 0 ? ' disabled' : ''}>記録を消す</button></div>`;
+  }
+
   // ---------------------------------------------------------------- ログ画面
   function logsHtml(): string {
     const items = [...logs].reverse();
     return `
-      <div class="row"><button class="b sub small" data-testid="clear-logs">${confirmClear ? '本当に削除する(もう一度タップ)' : 'ログを削除'}</button></div>
+      ${diagnosisHtml()}
+      ${scoreHtml()}
+      <div class="row"><button class="b ghost small" data-testid="clear-logs">${confirmClear ? '本当に削除する(もう一度タップ)' : 'ログを削除'}</button></div>
       <div class="row"><button class="b sub small" data-testid="copy-diag">診断情報をコピー</button><button class="b sub small" data-testid="copy-logs">ログをすべてコピー</button></div>
       <p class="note" data-testid="diag-msg" role="status" style="margin:0"></p>
       <p class="note" style="margin-top:0">画面には直近100件を表示します(保存は最大1000件。「ログをすべてコピー」は保存分の全件)。パスワード・カード情報・Cookie は記録されません。</p>
@@ -1105,7 +1338,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       `ライセンス: ${lic?.state ?? '-'}`,
       '',
       '[設定]',
-      `販売開始: ${s?.settings.saleTime ?? '-'} / 事前通知: ${s?.settings.notifyLead ? `${s.settings.leadMinutes}分前` : 'なし'} / 通知音: ${s?.settings.soundEnabled ? 'ON' : 'OFF'} / 自動購入: ${s?.settings.autoPurchase ? 'ON' : 'OFF'}`,
+      `販売開始: ${s?.settings.saleTime ?? '-'} / 自動購入: ${s?.settings.autoPurchase ? 'ON' : 'OFF'}`,
       `商品URL: ${p?.url ?? '(未設定)'}`,
       `商品名: ${p?.name ?? '-'} / 数量: ${p?.quantity ?? '-'} / 価格上限: ${p ? yen(p.maxPrice) : '-'}`,
       `商品名(複数行): ${(p?.titleKeyword ?? '(なし)').replace(/\n/g, ' / ')} / 種類: ${(p?.optionKeywords ?? []).join(' | ') || '(なし)'}`,
@@ -1154,6 +1387,19 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   }
 
   function wireLogs() {
+    const record = async (ok: boolean) => {
+      const t = toJst(now());
+      records = addRecord(records, { ts: new Date(now()).toISOString(), date: t.date, time: t.time.slice(0, 8), product: (state?.product?.name ?? '商品未設定').slice(0, 80), ok });
+      await kv.set('purchase-records', records);
+      render();
+    };
+    on('rec-ok', 'click', () => void record(true));
+    on('rec-ng', 'click', () => void record(false));
+    on('rec-clear', 'click', async () => {
+      records = [];
+      await kv.set('purchase-records', records);
+      render();
+    });
     on('copy-diag', 'click', async () => {
       await copyOrShow(diagnosticsText(), '診断情報をコピーしました。メモやメッセージに貼り付けて、送ってください。');
     });
@@ -1180,7 +1426,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <h3>バージョン</h3>
       <p class="note" data-testid="version" style="margin-top:0">${esc(PROFILE.appTitle)} v${esc(d.version)}${d.build ? ` (build ${esc(d.build)})` : ''} / 保存方式: ${esc(kv.kind)}</p>
       <h3>基本の使いかた</h3>
-      <ul class="plain"><li>「設定」で商品と販売開始時刻を保存します。</li><li>「開始」を押して、Safariを前面に開いたまま待ちます。</li><li>時刻になると画面と音でお知らせします。</li><li>購入と決済は、ご自身で行います。</li></ul>
+      <ul class="plain"><li>「設定」で商品と販売開始時刻を保存します。</li><li>「開始」を押して、Safariを前面に開いたまま待ちます。</li><li>状態は画面に表示されます(通知音・端末通知はありません)。</li><li>購入と決済は、ご自身で行います。</li></ul>
       <div class="row"><button class="b sub small" data-testid="replay-tutorial">はじめの説明をもう一度見る</button></div>
       <h3>できないこと</h3>
       <ul class="plain"><li>購入の成功は保証できません。</li><li>画面ロック中・他アプリ使用中の動作は保証できません。</li><li>CAPTCHA・購入制限・順番待ち・アクセス制限は回避しません。</li><li>お店の利用規約を守ってご利用ください。</li></ul>
@@ -1188,7 +1434,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <h3>更新手順</h3><p class="note" style="margin-top:0">noteの記事から新しい .user.js を入手し、Userscripts のフォルダ内の古いファイルと差し替えてください。設定は引き継がれます。</p>
       <h3>更新履歴</h3><ul class="plain">${(PROFILE.changes ?? CHANGELOG).map((c) => `<li>v${esc(c.v)}: ${esc(c.note)}</li>`).join('')}</ul>
       <h3>この端末の状態(診断)</h3>
-      <ul class="diag" data-testid="diag"><li>通知音: ${diag.audio}</li><li>画面スリープ防止: ${diag.wakeLock}</li><li>端末通知: ${diag.notification}</li><li>振動: ${diag.vibrate}</li><li>表示状態: ${doc.visibilityState}</li></ul>`;
+      <ul class="diag" data-testid="diag"><li>画面スリープ防止: ${diag.wakeLock}</li><li>表示状態: ${doc.visibilityState}</li></ul>`;
   }
 
   function wireAbout() {
@@ -1201,8 +1447,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   // ---------------------------------------------------------------- チュートリアル
   const TUTORIAL = [
     { h: `${PROFILE.appTitle} へようこそ`, p: '限定商品の販売開始を見逃さないための、非公式の購入支援ツールです。お店とは関係がありません。' },
-    { h: '使いかたは3ステップ', p: '① 「設定」で商品と販売開始時刻を保存 ② 「開始」を押してSafariを開いたまま待つ ③ 時刻になったら画面と音でお知らせ。購入と決済はご自身で行います。' },
-    { h: 'まずは「デモを体験」', p: '実際の購入はせず、模擬ストアで流れを試せます。販売の自動操作は、お店の許諾が確認できた範囲だけ有効です。' },
+    { h: '使いかたは3ステップ', p: '① 「設定」で商品と販売開始時刻を保存 ② 「開始」を押してSafariを開いたまま待つ ③ 状態は画面に表示されます。購入と決済はご自身で行います。' },
+    { h: 'まずは「操作リハーサル」', p: '本番ではなく、模擬のお店で流れを試せます(本物のお店にはつながらず、設定も変わりません)。販売の自動操作は、お店の許諾が確認できた範囲だけ有効です。' },
   ];
 
   function tutorialHtml(): string {
@@ -1233,8 +1479,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   // ---------------------------------------------------------------- デモ
   function demoPickerHtml(): string {
     return `<div class="wrap"><div class="sheet" role="dialog" aria-label="デモの選択"><div class="pad">
-      <div class="head"><span class="title">デモを選ぶ</span><button class="ico" data-testid="demo-close" aria-label="閉じる">×</button></div>
-      <p class="note" style="margin-top:0">実際の購入は行いません。模擬ストアの中だけで動きます。</p>
+      <div class="head"><span class="title">操作リハーサルを選ぶ</span><button class="ico" data-testid="demo-close" aria-label="閉じる">×</button></div>
+      <p class="note" style="margin-top:0" data-testid="rehearsal-note"><b>本番ではありません。</b>お店(本物のサイト)には一切つながりません。画面の中の模擬のお店だけで動き、保存してある商品・設定・自動購入は変わりません(終了後も、そのままです)。</p>
       ${SCENARIOS.map((s) => `<button class="scn" data-testid="scn-${s.id}"><b>${esc(s.label)}</b><span>${esc(s.description)}</span></button>`).join('')}
     </div></div></div>`;
   }
@@ -1262,7 +1508,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     demoEl = el;
     layer.replaceChildren(el);
     el.className = 'overlay';
-    el.innerHTML = `<div class="bar"><span class="title">模擬ストア(デモ)</span><span class="badge ${v.tone}" data-testid="demo-status">${esc(v.label)}</span>
+    el.innerHTML = `<div class="bar"><span class="title" data-testid="rehearsal-title">操作リハーサル(模擬のお店・本番ではありません)</span><span class="badge ${v.tone}" data-testid="demo-status">${esc(v.label)}</span>
       <button class="b sub small" data-testid="demo-end" style="flex:none;margin-left:auto;padding:0 14px">終了</button>
       <div class="detail" style="width:100%;margin:0" data-testid="demo-detail">${esc(demo?.scenario.description ?? '')} ${esc(v.detail)}</div></div><div class="frame" data-testid="demo-frame"></div>`;
     el.querySelector('[data-testid="demo-end"]')?.addEventListener('click', async () => {
@@ -1277,7 +1523,6 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   async function launchDemo(scenario: Scenario, cfgOverride?: Partial<MockCfg>): Promise<DemoSession> {
     if (blocked()) throw new Error('license required');
     demoPicker = false;
-    feedback.unlock().catch(() => undefined); // 選択のタップ内で音を準備する
     const holder = doc.createElement('div');
     // オーバーレイを先に描画して iframe の入れ物を確保する
     demo = { scenario, engine: null as never, end: async () => undefined };
@@ -1354,7 +1599,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     if (state?.run.running) {
       void feedback.acquireWakeLock();
       if (away > 3000) {
-        const msg = `約${Math.round(away / 1000)}秒間、画面が見えない状態でした。その間は通知が遅れている可能性があります。`;
+        const msg = `約${Math.round(away / 1000)}秒間、画面が見えない状態でした。その間は画面の表示が遅れている可能性があります。`;
         addWarning(msg);
         void rt.store.addLog({ product: state.activeProduct?.name ?? '-', event: '画面が見えない状態から復帰', state: 'visibility', durationMs: away }, now());
       }
@@ -1399,8 +1644,9 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       bridge: rt.bridge,
       navigate: (url) => win.location.assign(url),
       pollMs: 1000,
-      fetch: (input, init) => win.fetch(input, init),
+      fetch: measured((input, init) => win.fetch(input, init), recordNet),
       onProgress: (p) => showProgress(p),
+      onObserve: observe,
     });
     void controller.start();
   }
@@ -1457,6 +1703,9 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       clearInterval(timer);
       if (preciseTimer) clearTimeout(preciseTimer);
       clearInterval(licenseTimer);
+      netSink.dispose();
+      win.removeEventListener('pagehide', flushNet);
+      doc.removeEventListener('visibilitychange', onHiddenFlush);
       controller?.stop();
       doc.removeEventListener('visibilitychange', onVisibility);
       win.removeEventListener('pageshow', onVisibility);
