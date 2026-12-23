@@ -48,7 +48,7 @@ export interface DemoOptions {
 export async function startDemo(o: DemoOptions): Promise<DemoSession> {
   const { doc, container, rt, scenario } = o;
   const frame = doc.createElement('iframe');
-  frame.setAttribute('title', '模擬ストア(デモ)');
+  frame.setAttribute('title', '模擬のお店(操作リハーサル・本番ではありません)');
   frame.style.cssText = 'width:100%;height:100%;border:0;background:#fff';
   container.replaceChildren(frame);
 

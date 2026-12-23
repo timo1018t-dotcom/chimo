@@ -60,4 +60,16 @@ ul.plain { margin: 4px 0; padding-left: 18px; font-size: 13px; line-height: 1.7;
 .tut p { font-size: 14px; line-height: 1.7; color: #374151; margin: 0 0 10px; }
 .box { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; margin: 8px 0; background: #faf8ff; }
 .dots { text-align: center; color: #9ca3af; letter-spacing: 6px; margin: 4px 0 10px; }
+.overlay .bar { background: #fef3c7; }
+.overlay .bar .title { color: #92400e; font-weight: 800; }
+.b { min-width: 0; overflow-wrap: anywhere; }
+label.f textarea, label.f select { max-width: 100%; box-sizing: border-box; }
+.item { overflow: hidden; }
+@media (max-width: 360px) {
+  .row { flex-wrap: wrap; }
+  .row .b { flex: 1 1 100%; }
+  .b.small { min-height: 44px; }
+  .grid { grid-template-columns: 1fr; }
+  .count { font-size: 30px; }
+}
 `;

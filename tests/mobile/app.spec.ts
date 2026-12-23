@@ -954,3 +954,154 @@ test('閉じたときのボタン: 指でも動かせる。画面を回転(横�
   expect(inside(sheet, 844, 390)).toBe(true);
 });
 
+
+// ------------------------------------------------------------------ プリセット・リハーサル・検索・狭い画面(#23)
+const PRESET = {
+  name: '夜の販売', savedAt: '2026-12-23T00:00:00.000Z', url: 'https://www.mellojoyjapan.com/', maxPrice: 4000, saleTime: '21:15',
+  items: [
+    { keyword: '贅沢', detail: ['赤', '青'], quantity: 2 },
+    { keyword: '予備品', detail: [], quantity: 1, backup: true },
+  ],
+};
+
+test('プリセット: 保存・読込・削除。読込は開始せず、自動購入を変えない。自動購入・通知の項目は入らない', async () => {
+  await open({ seed: { ...LEGACY_SEED, settings: { saleTime: '12:00', days: [0, 1, 2, 3, 4, 5, 6], autoPurchase: false } } });
+  await gotoTab('settings');
+  await tid(page, 'presets-box').locator('summary').click(); // 折り畳み(まだ1件も無いときは閉じている)
+  await tid(page, 'preset-name').fill('昼の設定');
+  await tid(page, 'preset-save').click();
+  await expect(tid(page, 'preset-msg')).toContainText('保存しました');
+  expect(saved('presets')).toHaveLength(1);
+  expect(JSON.stringify(saved('presets'))).not.toMatch(/autoPurchase|notify|sound|license|token|secret/i);
+  expect(saved('presets')[0]).toMatchObject({ name: '昼の設定', maxPrice: 2500, saleTime: '12:00' });
+  await tid(page, 'preset-name').fill('');
+  await tid(page, 'preset-save').click(); // 名前なしは拒否
+  await expect(tid(page, 'preset-msg')).toContainText('名前');
+  expect(saved('presets')).toHaveLength(1);
+  // 別の内容のプリセットを入れて読み込む(自動購入はOFFのまま)
+  await context.close();
+  await open({ seed: { ...LEGACY_SEED, settings: { saleTime: '12:00', days: [0, 1, 2, 3, 4, 5, 6], autoPurchase: false }, presets: [PRESET] } });
+  await gotoTab('settings');
+  await tid(page, 'preset-load-0').click();
+  await expect(tid(page, 'preset-msg')).toContainText('開始はしていません');
+  expect(saved('settings')).toMatchObject({ saleTime: '21:15', autoPurchase: false });
+  expect(saved('product')).toMatchObject({ maxPrice: 4000, quantity: 2, optionKeywords: ['赤', '青'] });
+  expect(saved('product').items.map((i: { keyword: string; backup?: boolean }) => [i.keyword, !!i.backup])).toEqual([['贅沢', false], ['予備品', true]]);
+  expect(saved('run')?.running ?? false).toBe(false);
+  await tid(page, 'preset-del-0').click();
+  await expect(tid(page, 'preset-msg')).toContainText('削除');
+  expect(saved('presets')).toEqual([]);
+});
+
+test('プリセット: 自動購入がONの設定は、読み込んでもONのまま(勝手に変えない)・実行中は読み込めない', async () => {
+  await open({ seed: { ...LEGACY_SEED, presets: [PRESET] } });
+  await gotoTab('settings');
+  await tid(page, 'preset-load-0').click();
+  await expect(tid(page, 'preset-msg')).toContainText('ON');
+  expect(saved('settings')).toMatchObject({ saleTime: '21:15', autoPurchase: true });
+});
+
+test('操作リハーサル: 本番ではないと明示し、お店へは通信せず、終了後も保存した設定は変わらない', async () => {
+  const requests: string[] = [];
+  store = { data: new Map() };
+  for (const [k, v] of Object.entries({ 'ui-prefs': { expanded: true, tutorialDone: true }, schema: 1, ...LEGACY_SEED })) store.data.set(`stock-assist:${k}`, JSON.stringify(v));
+  context = await browser.newContext({ ...IPHONE });
+  await installUserscript(context, APP.dev, store);
+  page = await context.newPage();
+  page.on('request', (r) => requests.push(r.url()));
+  await page.goto(server.url);
+  await page.waitForFunction(() => !!(window as any).__stockAssist);
+  const before = { product: saved('product'), settings: saved('settings') };
+  await tid(page, 'demo').click();
+  await expect(tid(page, 'rehearsal-note')).toContainText('本番ではありません');
+  await tid(page, 'scn-normal').click();
+  await expect(tid(page, 'rehearsal-title')).toContainText('本番ではありません');
+  await expect(tid(page, 'demo-status')).toHaveText('完了', { timeout: 40_000 });
+  await tid(page, 'demo-end').click();
+  await expect(tid(page, 'status')).toBeVisible();
+  expect(requests.filter((u) => /mellojoyjapan|chiikawa/i.test(u))).toEqual([]);
+  expect(saved('product')).toEqual(before.product);
+  expect(saved('settings')).toEqual(before.settings);
+  expect(saved('run')?.running ?? false).toBe(false);
+});
+
+test('カタログ検索: 曖昧なときは自動で選ばず候補を出し、1件に決まるときだけ自動で入れる。型番は完全一致', async () => {
+  await open();
+  await gotoTab('settings');
+  await tid(page, 'cat-search').fill('贅沢スフレ');
+  await tid(page, 'cat-search-go').click();
+  await expect(tid(page, 'cat-search-result')).toContainText('自動では選びません');
+  await expect(tid(page, 'cat-sel-0')).toHaveValue(''); // 選ばれていない
+  await tid(page, 'cat-cand-49841091936496').click(); // 贅沢スフレ Z072-2 を自分で選ぶ
+  await expect(tid(page, 'cat-sel-0')).toHaveValue('49841091936496');
+  await tid(page, 'cat-add').click();
+  await tid(page, 'cat-search').fill('極み・鮨');
+  await tid(page, 'cat-search-go').click();
+  await expect(tid(page, 'cat-sel-1')).toHaveValue('50407719010544'); // 1件だけ → 自動
+  await tid(page, 'cat-search').fill('Z072-1');
+  await tid(page, 'cat-search-go').click();
+  await expect(tid(page, 'cat-search-result')).toContainText('見つかりませんでした'); // Z072-12 などに前方一致しない
+});
+
+test('ログ画面: 所要時間は種類別に集計し、失敗・待機列・チェックアウト到達・手動の結果を区別する', async () => {
+  const log = (state: string, event: string, durationMs?: number) => ({ ts: '2026-12-18T03:00:01.000Z', date: '2026-12-18', time: '12:00:01.000', product: '大福', event, state, ...(durationMs === undefined ? {} : { durationMs }) });
+  await open({
+    seed: {
+      ...LEGACY_SEED,
+      logs: [
+        log('in_stock', '高速: カートに追加 販売開始から400ms', 400),
+        log('arrive', '順番待ちの画面(待機列。決済の画面ではありません)に到達(販売開始から2000ms)', 2000),
+        log('arrive', 'チェックアウト画面に到達(販売開始から3000ms)', 3000),
+        log('waiting', '販売開始時刻(予定 12:00・ツールが処理した時刻との差 30ms)', 30),
+        log('error', '停止しました'),
+      ],
+    },
+  });
+  await gotoTab('logs');
+  await expect(tid(page, 'score-kinds').locator('[data-kind="detect"]')).toContainText('1回・中央値 0.40秒');
+  await expect(tid(page, 'score-kinds').locator('[data-kind="queue"]')).toContainText('中央値 2.00秒');
+  await expect(tid(page, 'score-kinds').locator('[data-kind="checkout"]')).toContainText('中央値 3.00秒');
+  await expect(tid(page, 'score-kinds').locator('[data-kind="lag"]')).toContainText('0.03秒');
+  await expect(tid(page, 'score-outcomes')).toContainText('止まった・失敗(ログの記録): 1件');
+  await expect(tid(page, 'score-outcomes')).toContainText('順番待ちの画面に着いた(まだ決済ではありません): 1回');
+  await expect(tid(page, 'score-outcomes')).toContainText('買えた 0件'); // 手で記録するまで増えない
+});
+
+test('狭い画面(幅320px): 各画面で横にはみ出さず、ボタンが押しやすい大きさ', async () => {
+  store = { data: new Map() };
+  for (const [k, v] of Object.entries({ 'ui-prefs': { expanded: true, tutorialDone: true }, schema: 1, ...LEGACY_SEED, presets: [PRESET] })) store.data.set(`stock-assist:${k}`, JSON.stringify(v));
+  context = await browser.newContext({ ...IPHONE, viewport: { width: 320, height: 640 } });
+  await installUserscript(context, APP.dev, store);
+  page = await context.newPage();
+  await page.goto(server.url);
+  await page.waitForFunction(() => !!(window as any).__stockAssist);
+  const audit = async (label: string) => {
+    const bad = await page.evaluate(() => {
+      const host = document.querySelector('#stock-assist-host') as HTMLElement;
+      const root = host.shadowRoot ?? host;
+      const out: string[] = [];
+      for (const b of root.querySelectorAll<HTMLElement>('button, input, select, textarea')) {
+        const r = b.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.right > 320.5 || r.left < -0.5) out.push(`はみ出し:${b.getAttribute('data-testid')}:${Math.round(r.left)}-${Math.round(r.right)}`);
+        if (b.tagName === 'BUTTON' && r.height < 32) out.push(`小さい:${b.getAttribute('data-testid')}:${Math.round(r.height)}`);
+      }
+      return out;
+    });
+    expect(bad, label).toEqual([]);
+  };
+  await audit('main');
+  await gotoTab('settings');
+  await audit('settings(一覧から選ぶ)');
+  await tid(page, 'mode-manual').click();
+  await expect(tid(page, 'item-add')).toBeVisible(); // 中身がある詳細は、開いている
+  await tid(page, 'item-add').click();
+  await audit('settings(URL・詳細)');
+  await tid(page, 'preset-name').scrollIntoViewIfNeeded();
+  await audit('presets');
+  await gotoTab('logs');
+  await audit('logs');
+  await gotoTab('main');
+  await tid(page, 'demo').click();
+  await audit('リハーサル選択');
+});

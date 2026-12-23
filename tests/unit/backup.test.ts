@@ -131,3 +131,23 @@ describe('行ごとの本命・予備: 設定', () => {
     expect(forced.items?.[0]?.backup).toBeUndefined();
   });
 });
+
+describe('通常の取得で読んだ商品データの通知(カタログの価格の反映用。新しい通信はしない)', () => {
+  it('読んだ商品データを observe に渡す。通知が例外を出しても、購入の流れは止まらない。通信の回数は変わらない', async () => {
+    const seen: { title: string; variants: { id: number; price: number | null }[] }[] = [];
+    const a = rig(data({ '1': 'in', '2': 'in' }));
+    const baseline = await runFastItems(prod([it1(1), it1(2)]), SALE, CK_FAST, a.deps);
+    const b = rig(data({ '1': 'in', '2': 'in' }));
+    b.deps.observe = (o) => void seen.push(o);
+    const res = await runFastItems(prod([it1(1), it1(2)]), SALE, CK_FAST, b.deps);
+    expect(res.status).toBe(baseline.status);
+    expect(b.calls).toEqual(a.calls);
+    expect(baseline.status).toBe('direct');
+    expect(seen[0]).toMatchObject({ title: '商品1', variants: [{ id: 10 }] });
+    const c = rig(data({ '1': 'in', '2': 'in' }));
+    c.deps.observe = () => {
+      throw new Error('反映に失敗');
+    };
+    expect((await runFastItems(prod([it1(1), it1(2)]), SALE, CK_FAST, c.deps)).status).toBe(baseline.status);
+  });
+});

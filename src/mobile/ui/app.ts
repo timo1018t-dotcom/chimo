@@ -4,7 +4,9 @@ import { ERROR_GUIDE } from '../../core/errors';
 import { deriveProductName, parseKeywordLines, parseOptionList } from '../../core/text';
 import { applyItems, draftToItem, emptyDraft, itemToDraft, moveItem, productItems, type ItemDraft } from '../../core/itemdraft';
 import { classifyFailure, preflight, type Check } from '../../core/diagnose';
-import { addRecord, scoreboard, validRecords, type PurchaseRecord } from '../../core/results';
+import { addRecord, DURATION_LABEL, scoreboard, validRecords, type DurationKind, type PurchaseRecord } from '../../core/results';
+import { applyPreset, deletePreset, savePreset, validPresets, type Preset } from '../../core/presets';
+import { applyObservation, mergedCatalog, searchCatalog, validOverlay, type Overlay } from '../../core/catalogtools';
 import { formatCountdown, toJst } from '../../core/scheduler';
 import { statusView, type StatusView } from '../../core/status';
 import { MAX_ITEMS, validateProduct, validateSettings } from '../../core/validation';
@@ -120,6 +122,19 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   const savePrefs = () => kv.set('ui-prefs', prefs);
   /** 手で記録した購入の結果(この端末の中だけ。ツールは購入の完了を自動では判断しない) */
   let records: PurchaseRecord[] = validRecords(await kv.get<unknown>('purchase-records', []));
+  /** 名前付きの購入設定プリセット(この端末の中だけ。自動購入・秘密・通知の項目は入れない) */
+  let presets: Preset[] = validPresets(await kv.get<unknown>('presets', []));
+  /** カタログの価格・確認日の、端末内の反映(通常の取得で読めた商品データのうち、検証に通ったものだけ。ID・名前・型番は変えない) */
+  let overlay: Overlay = validOverlay(await kv.get<unknown>('catalog-overlay', {}));
+  let presetMsg = '';
+  const observe = (o: { title: string; variants: { id: number; name: string; price: number | null }[] }): void => {
+    const today = toJst(now()).date;
+    let next = overlay;
+    for (const v of o.variants) next = applyObservation(next, { variantId: v.id, title: o.title, variantName: v.name, price: v.price }, today);
+    if (next === overlay) return;
+    overlay = next;
+    void kv.set('catalog-overlay', overlay);
+  };
 
   let screen: Screen = 'main';
   let warnings: string[] = [];
@@ -627,7 +642,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       </div>
       <div class="row">
         <button class="b sub small" data-testid="open-product" ${p ? '' : 'disabled'}>商品ページを開く</button>
-        <button class="b pink small" data-testid="demo">デモを体験</button>
+        <button class="b pink small" data-testid="demo"${running ? ' disabled' : ''}>操作リハーサル(模擬のお店)</button>
       </div>
       <p class="note">Safariを開いたまま、画面を点けておいてください。画面ロック・他のアプリ・別タブにいる間は動作を保証できません。購入の決済は必ずご自身で行います。</p>`;
   }
@@ -718,11 +733,12 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     return `${CATALOG_TOP}cart/${items.map((it) => `${it.variantId}:${it.quantity}`).join(',')}`;
   }
   function catOptionsHtml(sel: string): string {
-    const groups = [...new Set(CATALOG.map((c) => c.group))];
+    const cat = mergedCatalog(overlay);
+    const groups = [...new Set(cat.map((c) => c.group))];
     return (
       `<option value=""${sel === '' ? ' selected' : ''}>選んでください</option>` +
       groups
-        .map((g) => `<optgroup label="${esc(g)}">${CATALOG.filter((c) => c.group === g).map((c) => `<option value="${c.variantId}"${String(c.variantId) === sel ? ' selected' : ''}>${esc(c.name)}(${esc(c.code)})${c.price !== null ? ` ¥${c.price.toLocaleString('ja-JP')}` : ''}</option>`).join('')}</optgroup>`)
+        .map((g) => `<optgroup label="${esc(g)}">${cat.filter((c) => c.group === g).map((c) => `<option value="${c.variantId}"${String(c.variantId) === sel ? ' selected' : ''}>${esc(c.name)}(${esc(c.code)})${c.price !== null ? ` ¥${c.price.toLocaleString('ja-JP')}` : ''}</option>`).join('')}</optgroup>`)
         .join('') +
       `<option value="other"${sel === 'other' ? ' selected' : ''}>その他(商品名を自分で入力する)</option>`
     );
@@ -730,6 +746,11 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   function catalogBlockHtml(p: Product | null, e: (k: string) => string): string {
     const rows = catRowsOf(p);
     return `<p class="note" style="margin:0 0 4px" data-testid="cat-note">買いたい商品を選んでください(${MAX_ITEMS}個まで)。販売開始後、一覧に出た商品のうち買えるものを、まとめて1つのチェックアウトに入れます(売り切れの商品は入れません)。</p>
+      <div class="f" data-testid="cat-search-box">
+        <label class="f" style="margin:0">商品名・型番で探す(表記ゆれは吸収。型番は完全一致)<input type="text" autocomplete="off" data-testid="cat-search" placeholder="例: 極み・鮨 / Z072-2"></label>
+        <div class="row" style="margin:4px 0"><button class="b sub small" data-testid="cat-search-go">探す</button></div>
+        <div data-testid="cat-search-result" role="status" class="note" style="margin:0"></div>
+      </div>
       <div data-testid="cat-rows">${rows
         .map(
           (r, i) => `<div class="item" data-cat-row="${i}" data-testid="cat-row-${i}" style="border:1px solid #ddd;border-radius:8px;padding:6px 8px;margin:6px 0">
@@ -805,6 +826,35 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       settingsDirty = true;
       render();
     });
+    /** 探して選ぶ: 1件に決まるときだけ自動で入れる。曖昧なときは、候補を出して、自分で選んでもらう(自動では選ばない) */
+    const pick = (variantId: number) => {
+      const rows = read();
+      const at = rows.findIndex((r) => r.cat === '');
+      const row: CatRow = { cat: String(variantId), keyword: '', detail: '', qty: '1' };
+      if (at >= 0) rows[at] = { ...row, qty: rows[at]!.qty || '1' };
+      else if (rows.length < MAX_ITEMS) rows.push(row);
+      else return;
+      catRows = rows;
+      settingsDirty = true;
+      render();
+    };
+    on('cat-search-go', 'click', () => {
+      const out = q('cat-search-result');
+      if (!out) return;
+      const r = searchCatalog(q<HTMLInputElement>('cat-search')?.value ?? '', mergedCatalog(overlay));
+      if (r.matches.length === 0) {
+        out.textContent = '見つかりませんでした。言葉を変えるか、「その他」で商品名を入力してください。';
+      } else if (r.auto) {
+        out.textContent = `「${r.auto.name}(${r.auto.code})」を選びました。`;
+        pick(r.auto.variantId);
+      } else {
+        out.innerHTML = `${r.matches.length}件に当てはまり、1つに決められません(自動では選びません)。候補から選んでください。<div data-testid="cat-candidates">${r.matches
+          .slice(0, 12)
+          .map((c) => `<button class="b sub small" style="display:block;width:100%;margin:4px 0;text-align:left;font-weight:600" data-testid="cat-cand-${c.variantId}" data-pick="${c.variantId}">${esc(c.name)}(${esc(c.code)})</button>`)
+          .join('')}</div>`;
+        for (const b of out.querySelectorAll<HTMLElement>('[data-pick]')) b.addEventListener('click', () => pick(Number(b.getAttribute('data-pick'))));
+      }
+    });
     on('mode-manual', 'click', () => {
       manualMode = true;
       settingsDirty = false;
@@ -873,11 +923,75 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       </div>
       <label class="sw"><input type="checkbox" data-testid="f-auto" ${dc('f-auto', !!s.settings.autoPurchase) ? 'checked' : ''}>上の注意を読んで、自動購入をオンにする</label>
       <div class="row"><button class="b" data-testid="save">設定を保存</button></div>
+      ${presetsHtml(s)}
       <div class="row"><button class="b sub small" data-testid="reset">${confirmReset ? '本当に初期化する(もう一度タップ)' : '設定を初期化'}</button></div>`;
+  }
+
+  /** 購入設定プリセット(この端末の中だけ)。保存するのは、いま「保存」してある設定。読み込んでも開始せず、自動購入は変えない */
+  function presetsHtml(s: AppState): string {
+    const running = s.run.running;
+    return `<details data-testid="presets-box" style="margin:8px 0"${presets.length > 0 || presetMsg ? ' open' : ''}>
+      <summary style="cursor:pointer;font-weight:bold;padding:6px 0">購入設定のプリセット(${presets.length}件)</summary>
+      <p class="note" style="margin:0 0 4px">いま保存してある商品・数量・価格上限・本命/予備・並び順・販売時刻を、名前を付けて、この端末に残します。読み込んでも「開始」はしません。自動購入のオン/オフは、プリセットでは変わりません(秘密・通知の項目も入りません)。${isFree() ? '無料版は、価格上限と販売時刻だけ読み込みます。' : ''}</p>
+      ${presetMsg ? `<div class="notice" role="status" data-testid="preset-msg">${esc(presetMsg)}</div>` : ''}
+      <label class="f">プリセットの名前(${30}文字まで。同じ名前は上書き)<input type="text" autocomplete="off" maxlength="30" data-testid="preset-name"></label>
+      <div class="row"><button class="b sub small" data-testid="preset-save">いまの保存済みの設定を、プリセットに保存</button></div>
+      <ul class="plain" data-testid="preset-list" style="list-style:none;padding:0">${presets
+        .map(
+          (p, i) => `<li style="border:1px solid #ddd;border-radius:8px;padding:6px 8px;margin:6px 0" data-testid="preset-${i}">
+        <b>${esc(p.name)}</b><br><span class="note">${p.items.length}商品・${esc(yen(p.maxPrice))}・${esc(p.saleTime)}${p.items.some((it) => it.backup) ? '・予備あり' : ''}</span>
+        <div class="row" style="margin:4px 0 0"><button class="b sub small" data-testid="preset-load-${i}" data-name="${esc(p.name)}"${running ? ' disabled' : ''}>読み込む(開始しません)</button><button class="b sub small" data-testid="preset-del-${i}" data-name="${esc(p.name)}">削除</button></div></li>`,
+        )
+        .join('')}</ul>
+      ${running ? '<p class="note">実行中は読み込めません。停止してから読み込んでください。</p>' : ''}
+    </details>`;
+  }
+
+  function wirePresets(s: AppState) {
+    const done = (msg: string) => {
+      presetMsg = msg;
+      render();
+    };
+    on('preset-save', 'click', async () => {
+      const r = savePreset(presets, q<HTMLInputElement>('preset-name')?.value ?? '', s.product, s.settings, new Date(now()).toISOString());
+      if (!r.ok) return done(r.message);
+      presets = r.presets;
+      await kv.set('presets', presets);
+      done(`プリセット「${(q<HTMLInputElement>('preset-name')?.value ?? '').trim().slice(0, 30)}」を保存しました。`);
+    });
+    for (const b of layer.querySelectorAll<HTMLButtonElement>('[data-testid^="preset-load-"]')) {
+      b.addEventListener('click', async () => {
+        const p = presets.find((x) => x.name === b.dataset['name']);
+        if (!p) return;
+        if (s.run.running) return done('実行中は読み込めません。停止してから読み込んでください。');
+        const out = applyPreset(p, { product: s.product, settings: s.settings }, isFree());
+        if (out.product && !isFree()) {
+          const pv = validateProduct(out.product, [], 'https://demo.stock-assist.invalid');
+          if (!pv.ok) return done(`このプリセットは、いまの条件では読み込めません(${Object.values(pv.errors).join(' / ')})。`);
+        }
+        if (out.product) await rt.call({ t: 'saveProduct', product: out.product });
+        await rt.call({ t: 'saveSettings', settings: out.settings });
+        settingsDraft = null;
+        itemsDraft = null;
+        catRows = null;
+        manualMode = null;
+        settingsDirty = false;
+        presetMsg = `プリセット「${p.name}」を読み込みました。開始はしていません。自動購入は「${out.settings.autoPurchase ? 'ON' : 'OFF'}」のままです(プリセットでは変わりません)。`;
+        await refresh(true);
+      });
+    }
+    for (const b of layer.querySelectorAll<HTMLButtonElement>('[data-testid^="preset-del-"]')) {
+      b.addEventListener('click', async () => {
+        presets = deletePreset(presets, b.dataset['name'] ?? '');
+        await kv.set('presets', presets);
+        done('プリセットを削除しました。');
+      });
+    }
   }
 
   function wireSettings(s: AppState) {
     wireLicenseCard();
+    wirePresets(s);
     wireTier();
     wireCatalog();
     const val = (id: string) => (q<HTMLInputElement>(id)?.value ?? '').trim();
@@ -1084,14 +1198,24 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       </div>`;
   }
 
-  /** 成績の集計: ログの所要時間(新しい通信はしない)と、手で記録した結果 */
+  /** 成績の集計: ログの実測の所要時間(種類別。新しい通信はしない)と、手で記録した結果 */
   function scoreHtml(): string {
     const b = scoreboard(logs, records);
     const sec = (ms: number) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(2)}秒` : '-');
-    return `<h3>成績の集計(この端末の中だけ)</h3>
+    const kinds: DurationKind[] = ['detect', 'cart', 'queue', 'checkout', 'lag'];
+    return `<h3>成績(この端末の中だけ)</h3>
       <div class="notice" data-testid="score">
-        見つけるまでの時間(販売開始から。ログの記録): ${b.detect.count === 0 ? '記録なし' : `${b.detect.count}回・中央値 ${sec(b.detect.median)}・最速 ${sec(b.detect.min)}・最遅 ${sec(b.detect.max)}`}<br>
-        止まった記録: ${b.stops}件 / 手で記録した結果: 買えた ${b.bought}件・買えなかった ${b.missed}件
+        <b>実測の所要時間(ログの記録。種類ごとに別々に集計)</b>
+        <ul style="margin:4px 0;padding-left:18px" data-testid="score-kinds">${kinds
+          .map((k) => `<li data-kind="${k}">${esc(DURATION_LABEL[k])}: ${b.kinds[k].count === 0 ? '記録なし' : `${b.kinds[k].count}回・中央値 ${sec(b.kinds[k].median)}・最速 ${sec(b.kinds[k].min)}・最遅 ${sec(b.kinds[k].max)}`}</li>`)
+          .join('')}</ul>
+        <b>結果(区別して数えます)</b>
+        <ul style="margin:4px 0;padding-left:18px" data-testid="score-outcomes">
+          <li>止まった・失敗(ログの記録): ${b.outcomes.failed}件</li>
+          <li>順番待ちの画面に着いた(まだ決済ではありません): ${b.outcomes.queued}回</li>
+          <li>チェックアウト画面に着いた(支払いの確定ではありません): ${b.outcomes.checkout}回</li>
+          <li>自分で記録: 買えた ${b.outcomes.bought}件・買えなかった ${b.outcomes.missed}件</li>
+        </ul>
         ${b.products.length > 0 ? `<ul style="margin:6px 0 0;padding-left:18px" data-testid="score-products">${b.products.map((p) => `<li>${esc(p.name)}: 見つけた ${p.found}回${p.found > 0 ? `(中央値 ${sec(p.detect.median)})` : ''}・買えた ${p.bought}・買えなかった ${p.missed}</li>`).join('')}</ul>` : ''}
       </div>
       <p class="note" style="margin:4px 0">購入が終わったら、結果を自分で記録してください(「${esc(state?.product?.name ?? '商品未設定')}」として記録します。ツールは、購入の完了を自動では判断しません)。</p>
@@ -1251,7 +1375,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   const TUTORIAL = [
     { h: `${PROFILE.appTitle} へようこそ`, p: '限定商品の販売開始を見逃さないための、非公式の購入支援ツールです。お店とは関係がありません。' },
     { h: '使いかたは3ステップ', p: '① 「設定」で商品と販売開始時刻を保存 ② 「開始」を押してSafariを開いたまま待つ ③ 状態は画面に表示されます。購入と決済はご自身で行います。' },
-    { h: 'まずは「デモを体験」', p: '実際の購入はせず、模擬ストアで流れを試せます。販売の自動操作は、お店の許諾が確認できた範囲だけ有効です。' },
+    { h: 'まずは「操作リハーサル」', p: '本番ではなく、模擬のお店で流れを試せます(本物のお店にはつながらず、設定も変わりません)。販売の自動操作は、お店の許諾が確認できた範囲だけ有効です。' },
   ];
 
   function tutorialHtml(): string {
@@ -1282,8 +1406,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   // ---------------------------------------------------------------- デモ
   function demoPickerHtml(): string {
     return `<div class="wrap"><div class="sheet" role="dialog" aria-label="デモの選択"><div class="pad">
-      <div class="head"><span class="title">デモを選ぶ</span><button class="ico" data-testid="demo-close" aria-label="閉じる">×</button></div>
-      <p class="note" style="margin-top:0">実際の購入は行いません。模擬ストアの中だけで動きます。</p>
+      <div class="head"><span class="title">操作リハーサルを選ぶ</span><button class="ico" data-testid="demo-close" aria-label="閉じる">×</button></div>
+      <p class="note" style="margin-top:0" data-testid="rehearsal-note"><b>本番ではありません。</b>お店(本物のサイト)には一切つながりません。画面の中の模擬のお店だけで動き、保存してある商品・設定・自動購入は変わりません(終了後も、そのままです)。</p>
       ${SCENARIOS.map((s) => `<button class="scn" data-testid="scn-${s.id}"><b>${esc(s.label)}</b><span>${esc(s.description)}</span></button>`).join('')}
     </div></div></div>`;
   }
@@ -1311,7 +1435,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     demoEl = el;
     layer.replaceChildren(el);
     el.className = 'overlay';
-    el.innerHTML = `<div class="bar"><span class="title">模擬ストア(デモ)</span><span class="badge ${v.tone}" data-testid="demo-status">${esc(v.label)}</span>
+    el.innerHTML = `<div class="bar"><span class="title" data-testid="rehearsal-title">操作リハーサル(模擬のお店・本番ではありません)</span><span class="badge ${v.tone}" data-testid="demo-status">${esc(v.label)}</span>
       <button class="b sub small" data-testid="demo-end" style="flex:none;margin-left:auto;padding:0 14px">終了</button>
       <div class="detail" style="width:100%;margin:0" data-testid="demo-detail">${esc(demo?.scenario.description ?? '')} ${esc(v.detail)}</div></div><div class="frame" data-testid="demo-frame"></div>`;
     el.querySelector('[data-testid="demo-end"]')?.addEventListener('click', async () => {
@@ -1449,6 +1573,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       pollMs: 1000,
       fetch: (input, init) => win.fetch(input, init),
       onProgress: (p) => showProgress(p),
+      onObserve: observe,
     });
     void controller.start();
   }
