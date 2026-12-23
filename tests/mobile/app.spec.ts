@@ -1065,6 +1065,19 @@ test('カタログ検索: 曖昧なときは自動で選ばず候補を出し、
   await expect(tid(page, 'cat-search-result')).toContainText('見つかりませんでした'); // Z072-12 などに前方一致しない
 });
 
+test('ログ画面: 通信品質は、通信1回ごとの実測msを種別ごとに出し、経過時間とは別に表示する', async () => {
+  await open({
+    seed: { ...LEGACY_SEED, 'net-quality': { list: [[100, 0], [300, 0], [200, 1], [9000, 3]], product: [[80, 0]], cart: [], add: [[500, 2]], other: [] } },
+  });
+  await gotoTab('logs');
+  const nq = tid(page, 'net-quality');
+  await expect(nq.locator('[data-kind="list"]')).toContainText('4件・中央値 200ms・最大 300ms・エラー 1・タイムアウト 1');
+  await expect(nq.locator('[data-kind="product"]')).toContainText('1件・中央値 80ms');
+  await expect(nq.locator('[data-kind="cart"]')).toContainText('記録なし');
+  await expect(nq.locator('[data-kind="add"]')).toContainText('エラー 1');
+  await expect(nq).toContainText('販売開始時刻からの経過');
+});
+
 test('ログ画面: 所要時間は種類別に集計し、失敗・待機列・チェックアウト到達・手動の結果を区別する', async () => {
   const log = (state: string, event: string, durationMs?: number) => ({ ts: '2026-12-18T03:00:01.000Z', date: '2026-12-18', time: '12:00:01.000', product: '大福', event, state, ...(durationMs === undefined ? {} : { durationMs }) });
   await open({

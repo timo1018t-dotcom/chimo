@@ -5,6 +5,7 @@ import { deriveProductName, parseKeywordLines, parseOptionList } from '../../cor
 import { applyItems, draftToItem, emptyDraft, itemToDraft, moveItem, productItems, type ItemDraft } from '../../core/itemdraft';
 import { classifyFailure, preflight, type Check } from '../../core/diagnose';
 import { addRecord, DURATION_LABEL, scoreboard, validRecords, type DurationKind, type PurchaseRecord } from '../../core/results';
+import { addSample, emptyNet, measured, NET_KINDS, NET_LABEL, summarize, validNet, type NetStore } from '../../core/netquality';
 import { applyPreset, deletePreset, savePreset, validPresets, type Preset } from '../../core/presets';
 import { applyObservation, mergedCatalog, searchCatalog, validOverlay, type Overlay } from '../../core/catalogtools';
 import { formatCountdown, toJst } from '../../core/scheduler';
@@ -126,6 +127,18 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   let presets: Preset[] = validPresets(await kv.get<unknown>('presets', []));
   /** カタログの価格・確認日の、端末内の反映(通常の取得で読めた商品データのうち、検証に通ったものだけ。ID・名前・型番は変えない) */
   let overlay: Overlay = validOverlay(await kv.get<unknown>('catalog-overlay', {}));
+  // 通信品質(既存のHTTPリクエスト1回ごとの実測ms。種別・ms・結果だけ。URLは保存しない)
+  let net: NetStore = validNet(await kv.get<unknown>('net-quality', emptyNet()));
+  let netSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  const recordNet: Parameters<typeof measured>[1] = (kind, ms, result) => {
+    net = addSample(net, kind, ms, result);
+    // 保存は、まとめて・あとで(購入の処理を待たせない)
+    if (netSaveTimer === null)
+      netSaveTimer = setTimeout(() => {
+        netSaveTimer = null;
+        void kv.set('net-quality', net).catch(() => {});
+      }, 5000);
+  };
   let presetMsg = '';
   let presetNameDraft = '';
   const observe = (o: { title: string; variants: { id: number; name: string; price: number | null }[] }): void => {
@@ -1216,6 +1229,19 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       </div>`;
   }
 
+  /** 通信品質: お店へのHTTPリクエスト1回ごとの実測ms(既存の通信を測っただけ。経過時間とは別) */
+  function netHtml(): string {
+    const ms = (v: number) => (Number.isFinite(v) ? `${Math.round(v)}ms` : '-');
+    return `<h3>通信品質(1回の通信の所要ms)</h3>
+      <div class="notice" data-testid="net-quality">
+        <ul style="margin:4px 0;padding-left:18px">${NET_KINDS.map((k) => {
+          const m = summarize(net[k]);
+          return `<li data-kind="${k}">${esc(NET_LABEL[k])}: ${m.count === 0 ? '記録なし' : `${m.count}件・中央値 ${ms(m.answered.median)}・最大 ${ms(m.answered.max)}・エラー ${m.httpErrors + m.errors}・タイムアウト ${m.timeouts}`}</li>`;
+        }).join('')}</ul>
+        <span class="note">上の「実測の所要時間」は、販売開始時刻からの経過です。こちらは、通信1回にかかった時間で、別のものです。直近${100}件(種別ごと)まで。URLや個人情報は残しません。追加の通信はしていません。</span>
+      </div>`;
+  }
+
   /** 成績の集計: ログの実測の所要時間(種類別。新しい通信はしない)と、手で記録した結果 */
   function scoreHtml(): string {
     const b = scoreboard(logs, records);
@@ -1236,6 +1262,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
         </ul>
         ${b.products.length > 0 ? `<ul style="margin:6px 0 0;padding-left:18px" data-testid="score-products">${b.products.map((p) => `<li>${esc(p.name)}: 見つけた ${p.found}回${p.found > 0 ? `(中央値 ${sec(p.detect.median)})` : ''}・買えた ${p.bought}・買えなかった ${p.missed}</li>`).join('')}</ul>` : ''}
       </div>
+      ${netHtml()}
       <p class="note" style="margin:4px 0">購入が終わったら、結果を自分で記録してください(「${esc(state?.product?.name ?? '商品未設定')}」として記録します。ツールは、購入の完了を自動では判断しません)。</p>
       <div class="row"><button class="b sub small" data-testid="rec-ok">買えた(記録)</button><button class="b sub small" data-testid="rec-ng">買えなかった(記録)</button><button class="b sub small" data-testid="rec-clear"${records.length === 0 ? ' disabled' : ''}>記録を消す</button></div>`;
   }
@@ -1589,7 +1616,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       bridge: rt.bridge,
       navigate: (url) => win.location.assign(url),
       pollMs: 1000,
-      fetch: (input, init) => win.fetch(input, init),
+      fetch: measured((input, init) => win.fetch(input, init), recordNet),
       onProgress: (p) => showProgress(p),
       onObserve: observe,
     });
