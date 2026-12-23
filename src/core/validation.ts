@@ -54,7 +54,7 @@ export function isDuplicate(candidate: Pick<Product, 'id' | 'url'>, existing: Pr
 }
 
 export function validateProduct(
-  p: Pick<Product, 'id' | 'url' | 'name' | 'quantity' | 'maxPrice'> & Partial<Pick<Product, 'titleKeyword' | 'optionKeywords' | 'items'>>,
+  p: Pick<Product, 'id' | 'url' | 'name' | 'quantity' | 'maxPrice'> & Partial<Pick<Product, 'titleKeyword' | 'optionKeywords' | 'items' | 'firstScope' | 'variantId'>>,
   existing: Product[],
   extensionOrigin?: string,
 ): ValidationResult {
@@ -84,6 +84,19 @@ export function validateProduct(
     errors['quantity'] = '数量は1〜99の整数で入力してください';
   if (p.maxPrice !== null && (!Number.isFinite(p.maxPrice) || p.maxPrice < 1 || p.maxPrice > 10_000_000))
     errors['maxPrice'] = '価格上限は1以上の数値で入力してください(空欄なら上限なし)';
+  if (p.firstScope !== undefined && p.firstScope !== 'wanted' && p.firstScope !== 'all') errors['firstScope'] = '初回商品の範囲が正しくありません';
+  else if (p.firstScope === 'all' && !errors['url']) {
+    const adapter = findAdapter(p.url);
+    let isPage = false;
+    try {
+      isPage = !!adapter && adapter.productKey(new URL(p.url)) !== null;
+    } catch {
+      isPage = false;
+    }
+    if (!adapter || !adapter.queueAddItems) errors['firstScope'] = '「一覧の全商品」は、このお店では使えません';
+    else if (isPage) errors['firstScope'] = '「一覧の全商品」は、お店のトップページ(一覧)のURLのときだけ使えます';
+    else if (!(p.titleKeyword ?? '').trim() && !p.variantId) errors['firstScope'] = '「一覧の全商品」でも、希望の商品(商品名)の指定は必要です(希望品を優先し、あとで希望品に入れ替えます)';
+  }
   if (p.items !== undefined && !errors['url']) {
     const e = validateItems(p.items, p.url, extensionOrigin);
     if (e) errors['items'] = e;
@@ -175,6 +188,7 @@ export function parseImport(json: string): { settings: Settings; product: Produc
           ? { optionKeywords: p.optionKeywords.map((k) => String(k).trim().slice(0, 60)).filter(Boolean).slice(0, 10) }
           : {}),
         ...(Number.isSafeInteger(Number(p.variantId)) && Number(p.variantId) > 0 ? { variantId: Number(p.variantId) } : {}),
+        ...(p.firstScope === 'all' ? { firstScope: 'all' as const } : {}),
       };
     }
     return { settings, product };

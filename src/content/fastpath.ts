@@ -147,6 +147,8 @@ export type FastResult =
       doneQty?: Record<string, number>;
       /** 複数のアイテム: 一部の個数(1個)だけ入れたアイテムの番号 → その種類ID */
       partial?: Record<string, number>;
+      /** 仮の商品(希望外の1個)を、カートから外した(ツールが足した1個だけ) */
+      provisionalRemoved?: boolean;
     }
   | {
       status: 'direct';
@@ -162,6 +164,8 @@ export type FastResult =
       doneQty?: Record<string, number>;
       /** 複数のアイテム: 1個だけ入れたアイテムの番号 → その種類ID */
       partial?: Record<string, number>;
+      /** 初回商品の範囲「一覧の全商品」: 希望外の仮の商品(1個)でチェックアウトを開いた。希望品ではない */
+      provisional?: { id: number; label: string };
     }
   | { status: 'timeout'; polls: number }
   | { status: 'stopped'; code: ErrorCode; reason: string }

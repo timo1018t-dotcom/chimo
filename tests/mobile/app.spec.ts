@@ -573,6 +573,38 @@ test('設定: 行ごとに「予備」にできる。保存して開き直して
   await expect(tid(page, 'item-backup-2')).toBeDisabled();
 });
 
+test('設定: 初回商品の範囲は1か所。既定は「希望商品のみ」(旧設定)。「一覧の全商品」を保存して開き直しても残り、戻せる。数量・価格上限・自動購入は変わらない', async () => {
+  await open({ seed: LEGACY_SEED });
+  await gotoTab('settings');
+  await manual();
+  await expect(tid(page, 'f-first-scope')).toHaveValue('wanted'); // 旧設定は既定のまま
+  await tid(page, 'f-url').fill('https://www.mellojoyjapan.com/');
+  await tid(page, 'f-keyword').fill('タロ芋スフレ');
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  expect(saved('product').firstScope).toBeUndefined();
+  await tid(page, 'f-first-scope').selectOption('all');
+  await expect(tid(page, 'first-scope-note')).toContainText('保証されません');
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  expect(saved('product')).toMatchObject({ firstScope: 'all', quantity: 3, maxPrice: 2500, titleKeyword: 'タロ芋スフレ' });
+  expect(saved('settings')).toMatchObject({ autoPurchase: true });
+  // 販売前の診断で、希望外の可能性が出る
+  await page.reload();
+  await gotoTab('settings');
+  await manual();
+  await expect(tid(page, 'f-first-scope')).toHaveValue('all');
+  await gotoTab('logs');
+  await expect(page.getByText('希望外の商品', { exact: false }).first()).toBeVisible();
+  // 戻せる
+  await gotoTab('settings');
+  await expect(tid(page, 'f-keyword')).toBeVisible();
+  await tid(page, 'f-first-scope').selectOption('wanted');
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  expect(saved('product').firstScope).toBeUndefined();
+});
+
 test('設定: 予備を1つ目にする(先頭の本命の入替)はできない。予備の設定は単品に戻すと消える', async () => {
   await open({ seed: LEGACY_SEED });
   await gotoTab('settings');

@@ -368,7 +368,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     if (!layer.querySelector('[data-testid="f-url"]')) return;
     settingsDraft = {
       'f-url': g('f-url'), 'f-qty': g('f-qty'), 'f-max': g('f-max'), 'f-time': g('f-time'),
-      'f-keyword': g('f-keyword'), 'f-options': g('f-options'), 'f-auto': c('f-auto'),
+      'f-keyword': g('f-keyword'), 'f-options': g('f-options'), 'f-auto': c('f-auto'), 'f-first-scope': g('f-first-scope') || 'wanted',
     };
     readRows();
   }
@@ -939,6 +939,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       ${e('items')}
       ${free ? '' : '<div class="row"><button class="b sub small" data-testid="item-add">+ アイテムを追加</button><button class="b sub small" data-testid="item-from-page">いま開いている商品ページをアイテムに追加</button></div>'}`}
       </details>
+      ${firstScopeHtml(s, e)}
       <h3>販売開始</h3>
       <label class="f">販売開始時刻(日本時間)<input type="time" data-testid="f-time" value="${esc(dv('f-time', s.settings.saleTime))}">${e('saleTime')}</label>
       <h3>自動購入(本番のお店・自己責任)</h3>
@@ -951,6 +952,20 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <div class="row"><button class="b" data-testid="save">設定を保存</button></div>
       ${presetsHtml(s)}
       <div class="row"><button class="b ghost small" data-testid="reset">${confirmReset ? '本当に初期化する(もう一度タップ)' : '設定を初期化'}</button></div>`;
+  }
+
+  /** 初回商品の範囲(有料版・Mellojoy のみ。1か所)。既定は「希望商品のみ」(旧設定) */
+  function firstScopeHtml(s: AppState, e: (k: string) => string): string {
+    if (isFree() || PROFILE.id !== 'mellojoy') return '';
+    const cur = dv('f-first-scope', s.product?.firstScope === 'all' ? 'all' : 'wanted');
+    return `<h3>初回商品の範囲</h3>
+      <label class="f">最初にチェックアウトへ進める商品
+        <select data-testid="f-first-scope" style="width:100%;box-sizing:border-box;font:inherit;padding:8px">
+          <option value="wanted"${cur === 'all' ? '' : ' selected'}>希望商品のみ(これまでの設定・既定)</option>
+          <option value="all"${cur === 'all' ? ' selected' : ''}>一覧の全商品(希望品が買えないときだけ)</option>
+        </select>${e('firstScope')}
+      </label>
+      <p class="note" style="margin:0 0 4px" data-testid="first-scope-note">「一覧の全商品」: 希望品が買えないとき、お店の一覧で買える最初の1種類を、1個だけ仮にチェックアウトへ進めます(希望外の商品です)。希望品が同時に買えるときは希望品が先です。順番待ちの間に希望品が買える状態になれば、仮の1個だけ外して希望品にします。順番の保持は保証されません。待機列や制限は避けません。</p>`;
   }
 
   /** 購入設定プリセット(この端末の中だけ)。保存するのは、いま「保存」してある設定。読み込んでも開始せず、自動購入は変えない */
@@ -1170,6 +1185,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
         product = applyItems(base, [firstItem, ...extra]);
         if (extra.length > 0) product.name = `${product.name} ほか${extra.length}件`.slice(0, 80);
       }
+      if (product && !free && PROFILE.id === 'mellojoy' && q<HTMLSelectElement>('f-first-scope')?.value === 'all') product = { ...product, firstScope: 'all' };
       const settings: Settings = {
         saleTime: val('f-time'),
         days: s.settings.days,
@@ -1187,7 +1203,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       if (Object.keys(fieldErrors).length > 0) {
         settingsDraft = {
           'f-url': val('f-url'), 'f-qty': val('f-qty'), 'f-max': val('f-max'), 'f-time': val('f-time'),
-          'f-keyword': val('f-keyword'), 'f-options': q<HTMLTextAreaElement>('f-options')?.value ?? '', 'f-auto': chk('f-auto'),
+          'f-keyword': val('f-keyword'), 'f-options': q<HTMLTextAreaElement>('f-options')?.value ?? '', 'f-auto': chk('f-auto'), 'f-first-scope': val('f-first-scope') || 'wanted',
         };
         settingsFlash = '';
         warnings = ['入力内容を確認してください(赤字の項目)。'];

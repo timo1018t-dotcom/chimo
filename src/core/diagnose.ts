@@ -53,6 +53,16 @@ export function preflight(i: PreflightInput): Check[] {
   if (badQty.length > 0) add('quantity', 'ng', '数量', `${badQty.map((x) => x.k + 1).join('・')}つ目の数量が 1〜99 ではありません`);
   else add('quantity', 'ok', '数量', `合計 ${items.reduce((a, it) => a + it.quantity, 0)} 点`);
 
+  // 初回商品の範囲
+  if (p.firstScope === 'all') {
+    add(
+      'firstScope',
+      'warn',
+      '初回商品の範囲',
+      '「一覧の全商品」です。希望の商品が買えないとき、希望外の商品(一覧で買える最初の1種類)を1個だけ、仮にチェックアウトへ進める可能性があります。順番待ちの間に希望品が買える状態になれば、その仮の1個だけ外します。そうならないまま決済の画面になった場合は、成功とは扱わず、手動の確認で止まります(順番の保持は保証されません)',
+    );
+  } else add('firstScope', 'ok', '初回商品の範囲', '「希望商品のみ」です(希望外の商品は買いません)');
+
   // 価格上限
   if (p.maxPrice === null) add('price', 'warn', '価格の上限', '上限なし(高い価格でも、設定どおり進みます)');
   else add('price', 'ok', '価格の上限', `1点あたり ${p.maxPrice.toLocaleString('ja-JP')} 円まで`);
