@@ -993,6 +993,28 @@ test('プリセット: 保存・読込・削除。読込は開始せず、自動
   expect(saved('presets')).toEqual([]);
 });
 
+test('プリセット: 入力中の内容を検証してそのまま保存する(二度保存不要)。本設定・自動購入は変えない。誤りは保存しない', async () => {
+  await open({ seed: { ...LEGACY_SEED, settings: { saleTime: '12:00', days: [0, 1, 2, 3, 4, 5, 6], autoPurchase: false } } });
+  await gotoTab('settings');
+  const beforeProduct = JSON.stringify(saved('product'));
+  await tid(page, 'f-max').fill('3333');
+  await tid(page, 'f-auto').check();
+  await tid(page, 'presets-box').locator('summary').click();
+  await tid(page, 'preset-name').fill('入力中');
+  await tid(page, 'preset-save').click();
+  await expect(tid(page, 'preset-msg')).toContainText('本設定は変えていません');
+  expect(saved('presets')[0]).toMatchObject({ name: '入力中', maxPrice: 3333 });
+  expect(JSON.stringify(saved('presets'))).not.toMatch(/autoPurchase/);
+  expect(JSON.stringify(saved('product'))).toBe(beforeProduct);
+  expect(saved('settings')).toMatchObject({ autoPurchase: false });
+  // 誤りのある入力は、保存しない
+  await tid(page, 'f-max').fill('abc');
+  await tid(page, 'preset-name').fill('壊れた');
+  await tid(page, 'preset-save').click();
+  await expect(tid(page, 'preset-msg')).toContainText('誤り');
+  expect(saved('presets')).toHaveLength(1);
+});
+
 test('プリセット: 自動購入がONの設定は、読み込んでもONのまま(勝手に変えない)・実行中は読み込めない', async () => {
   await open({ seed: { ...LEGACY_SEED, presets: [PRESET] } });
   await gotoTab('settings');

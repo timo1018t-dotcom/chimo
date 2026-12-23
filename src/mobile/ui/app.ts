@@ -127,6 +127,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   /** カタログの価格・確認日の、端末内の反映(通常の取得で読めた商品データのうち、検証に通ったものだけ。ID・名前・型番は変えない) */
   let overlay: Overlay = validOverlay(await kv.get<unknown>('catalog-overlay', {}));
   let presetMsg = '';
+  let presetNameDraft = '';
   const observe = (o: { title: string; variants: { id: number; name: string; price: number | null }[] }): void => {
     const today = toJst(now()).date;
     let next = overlay;
@@ -932,10 +933,10 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     const running = s.run.running;
     return `<details data-testid="presets-box" style="margin:8px 0"${presets.length > 0 || presetMsg ? ' open' : ''}>
       <summary style="cursor:pointer;font-weight:bold;padding:6px 0">購入設定のプリセット(${presets.length}件)</summary>
-      <p class="note" style="margin:0 0 4px">いま保存してある商品・数量・価格上限・本命/予備・並び順・販売時刻を、名前を付けて、この端末に残します。読み込んでも「開始」はしません。自動購入のオン/オフは、プリセットでは変わりません(秘密・通知の項目も入りません)。${isFree() ? '無料版は、価格上限と販売時刻だけ読み込みます。' : ''}</p>
+      <p class="note" style="margin:0 0 4px">いま入力している商品・数量・価格上限・本命/予備・並び順・販売時刻を、名前を付けて、この端末に残します。読み込んでも「開始」はしません。自動購入のオン/オフは、プリセットでは変わりません(秘密・通知の項目も入りません)。${isFree() ? '無料版は、価格上限と販売時刻だけ読み込みます。' : ''}</p>
       ${presetMsg ? `<div class="notice" role="status" data-testid="preset-msg">${esc(presetMsg)}</div>` : ''}
-      <label class="f">プリセットの名前(${30}文字まで。同じ名前は上書き)<input type="text" autocomplete="off" maxlength="30" data-testid="preset-name"></label>
-      <div class="row"><button class="b sub small" data-testid="preset-save">いまの保存済みの設定を、プリセットに保存</button></div>
+      <label class="f">プリセットの名前(${30}文字まで。同じ名前は上書き)<input type="text" autocomplete="off" maxlength="30" data-testid="preset-name" value="${esc(presetNameDraft)}"></label>
+      <div class="row"><button class="b sub small" data-testid="preset-save">いまの入力内容を、プリセットに保存(本設定は変えません)</button></div>
       <ul class="plain" data-testid="preset-list" style="list-style:none;padding:0">${presets
         .map(
           (p, i) => `<li style="border:1px solid #ddd;border-radius:8px;padding:6px 8px;margin:6px 0" data-testid="preset-${i}">
@@ -947,17 +948,26 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     </details>`;
   }
 
-  function wirePresets(s: AppState) {
+  function wirePresets(s: AppState, compose: () => { product: Product | null; settings: Settings } | null) {
     const done = (msg: string) => {
       presetMsg = msg;
       render();
     };
     on('preset-save', 'click', async () => {
-      const r = savePreset(presets, q<HTMLInputElement>('preset-name')?.value ?? '', s.product, s.settings, new Date(now()).toISOString());
+      const name = q<HTMLInputElement>('preset-name')?.value ?? '';
+      presetNameDraft = name;
+      // 入力中の内容を検証し、そのままプリセットに保存する。本設定(保存済みの商品・設定)と自動購入は変えない
+      const c = compose();
+      if (!c) {
+        presetMsg = '入力内容に誤りがあるため、プリセットに保存していません(赤字の項目を直してください)。';
+        return render();
+      }
+      const r = savePreset(presets, name, c.product, c.settings, new Date(now()).toISOString());
       if (!r.ok) return done(r.message);
       presets = r.presets;
       await kv.set('presets', presets);
-      done(`プリセット「${(q<HTMLInputElement>('preset-name')?.value ?? '').trim().slice(0, 30)}」を保存しました。`);
+      presetNameDraft = '';
+      done(`プリセット「${name.trim().slice(0, 30)}」を、いまの入力内容で保存しました。本設定は変えていません(「設定を保存」を押すまで、実行に使う設定はそのままです)。`);
     });
     for (const b of layer.querySelectorAll<HTMLButtonElement>('[data-testid^="preset-load-"]')) {
       b.addEventListener('click', async () => {
@@ -991,7 +1001,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
 
   function wireSettings(s: AppState) {
     wireLicenseCard();
-    wirePresets(s);
+    wirePresets(s, () => compose());
     wireTier();
     wireCatalog();
     const val = (id: string) => (q<HTMLInputElement>(id)?.value ?? '').trim();
@@ -1076,7 +1086,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       warnings = [];
       rerenderRows([...rows, { keyword: title, detail: '', quantity: '1', url }]);
     });
-    on('save', 'click', async () => {
+    /** いまの入力内容を組み立てて検証する(保存はしない)。誤りがあれば画面に出して null */
+    const compose = (): { product: Product | null; settings: Settings } | null => {
       const maxRaw = val('f-max');
       const url = val('f-url');
       const free = isFree();
@@ -1155,8 +1166,15 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
         };
         settingsFlash = '';
         warnings = ['入力内容を確認してください(赤字の項目)。'];
-        return render();
+        render();
+        return null;
       }
+      return { product, settings };
+    };
+    on('save', 'click', async () => {
+      const c = compose();
+      if (!c) return;
+      const { product, settings } = c;
       warnings = [];
       settingsDraft = null;
       itemsDraft = null;
