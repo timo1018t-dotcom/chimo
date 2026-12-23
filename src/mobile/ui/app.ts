@@ -1,7 +1,7 @@
 import { findAdapter } from '../../adapters';
 import { PROFILE } from '../../core/profile';
 import { ERROR_GUIDE } from '../../core/errors';
-import { deriveProductName, parseKeywordLines } from '../../core/text';
+import { deriveProductName, parseKeywordLines, parseOptionList } from '../../core/text';
 import { formatCountdown, toJst } from '../../core/scheduler';
 import { statusView, type StatusView } from '../../core/status';
 import { MAX_ITEMS, validateProduct, validateSettings } from '../../core/validation';
@@ -694,7 +694,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
         const quantity = Number(r.qty || '1');
         if (item) return { keyword: catalogKeyword(item), detail: [], quantity, variantId: item.variantId };
         if (r.cat === 'other' && parseKeywordLines(r.keyword).length > 0)
-          return { keyword: parseKeywordLines(r.keyword).join('\n'), detail: r.detail.split(/[、,，\n]/).map((x) => x.trim()).filter(Boolean), quantity };
+          return { keyword: parseKeywordLines(r.keyword).join('\n'), detail: parseOptionList(r.detail), quantity };
         return null;
       })
       .filter((x): x is ProductItem => x !== null);
@@ -817,7 +817,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <button class="b sub small" data-testid="from-page" style="width:100%;margin-top:6px"${lock}>いま開いているページから登録</button>
       <p class="note" style="margin:0 0 4px" data-testid="url-note">${esc(PROFILE.urlNote)}</p>
       <label class="f" data-testid="kw-wrap">商品名(複数のときは、1行に1つ。上が優先。どれか1つを含む商品を開く)${tag}<textarea rows="2" data-testid="f-keyword" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${PROFILE.keywordPlaceholder}"${lock}>${free ? esc('無料版は商品の指定ができません(ランダムに1つ購入します)') : esc(dv('f-keyword', p?.titleKeyword ?? ''))}</textarea>${e('titleKeyword')}</label>
-      <label class="f">種類(任意。1行に1つ。上が優先。売り切れの種類は飛ばす。空なら、最初から選ばれているもの)${tag}<textarea rows="3" data-testid="f-options" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '' : PROFILE.optionPlaceholder}"${lock}>${free ? '' : esc(dv('f-options', (p?.optionKeywords ?? []).join('\n')))}</textarea>${e('optionKeywords')}</label>
+      <label class="f">種類(任意。改行・「、」・カンマで区切れます。書いた順が優先。売り切れの種類は飛ばす。空なら、最初から選ばれているもの)${tag}<textarea rows="3" data-testid="f-options" style="width:100%;box-sizing:border-box;font:inherit;padding:8px" placeholder="${free ? '' : PROFILE.optionPlaceholder}"${lock}>${free ? '' : esc(dv('f-options', (p?.optionKeywords ?? []).join('\n')))}</textarea>${e('optionKeywords')}</label>
       <label class="f">希望数量${tag}<input type="number" inputmode="numeric" min="1" max="99" data-testid="f-qty" value="${esc(free ? String(FREE_QUANTITY) : dv('f-qty', String(p?.quantity ?? 1)))}"${lock}>${e('quantity')}</label>
       <label class="f">価格の上限(円・1点あたり。空欄で上限なし)<input type="number" inputmode="numeric" min="1" data-testid="f-max" value="${esc(dv('f-max', String(p?.maxPrice ?? '')))}">${e('maxPrice')}</label>
       <h3>ほかのアイテム(2つ目以降・任意)${tag}</h3>
@@ -968,14 +968,14 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
               maxPrice: maxRaw === '' ? null : Number(maxRaw),
               enabled: true,
               ...(parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').length > 0 ? { titleKeyword: parseKeywordLines(q<HTMLTextAreaElement>('f-keyword')?.value ?? '').join('\n') } : {}),
-              ...(parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '').length > 0 ? { optionKeywords: parseKeywordLines(q<HTMLTextAreaElement>('f-options')?.value ?? '') } : {}),
+              ...(parseOptionList(q<HTMLTextAreaElement>('f-options')?.value ?? '').length > 0 ? { optionKeywords: parseOptionList(q<HTMLTextAreaElement>('f-options')?.value ?? '') } : {}),
             };
       if (!free) readRows();
       const extra = (free || catItems ? [] : (itemsDraft ?? rowsOf(s)))
         .filter((r) => r.keyword.trim() || r.detail.trim() || r.url.trim())
         .map((r): ProductItem => ({
           keyword: parseKeywordLines(r.keyword).join('\n'),
-          detail: r.detail.split(/[、,，\n]/).map((x) => x.trim()).filter(Boolean),
+          detail: parseOptionList(r.detail),
           quantity: Number(r.quantity || '1'),
           ...(r.url.trim() ? { url: r.url.trim() } : {}),
         }));

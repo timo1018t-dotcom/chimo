@@ -11,6 +11,23 @@ export function parseKeywordLines(raw: string): string[] {
 }
 
 /**
+ * 種類(詳細)の欄: 改行・読点(、)・全角/半角カンマのどれで区切ってもよい。記載順がそのまま優先順。
+ * 重複と空は除く(最初に書いたものを残す)。10件まで。
+ */
+export function parseOptionList(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[\r\n、,，]+/)) {
+    const t = part.trim();
+    const key = normText(t);
+    if (!t || seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out.slice(0, 10);
+}
+
+/**
  * 画面には「商品名」の入力欄が無い(商品名は、キーワードの欄だけ)。内部の表示用の名前(ログ・通知)は、ここで作る。
  * キーワードがあれば、その1行目(複数なら「・」でつなぐ)。無ければ、商品ページのURLの末尾から。
  */
