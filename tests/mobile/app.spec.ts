@@ -1008,7 +1008,7 @@ test('プリセット: 入力中の内容を検証してそのまま保存する
   expect(JSON.stringify(saved('product'))).toBe(beforeProduct);
   expect(saved('settings')).toMatchObject({ autoPurchase: false });
   // 誤りのある入力は、保存しない
-  await tid(page, 'f-max').fill('abc');
+  await tid(page, 'f-max').fill('-5');
   await tid(page, 'preset-name').fill('壊れた');
   await tid(page, 'preset-save').click();
   await expect(tid(page, 'preset-msg')).toContainText('誤り');
@@ -1102,30 +1102,31 @@ test('ログ画面: 所要時間は種類別に集計し、失敗・待機列・
   await expect(tid(page, 'score-outcomes')).toContainText('買えた 0件'); // 手で記録するまで増えない
 });
 
-test('狭い画面(幅320px): 各画面で横にはみ出さず、ボタンが押しやすい大きさ', async () => {
+for (const W of [320, 390]) test(`狭い画面(幅${W}px): 各画面で横にはみ出さず、ボタンが押しやすい大きさ。開始/停止と現在の状態が見える`, async () => {
   store = { data: new Map() };
   for (const [k, v] of Object.entries({ 'ui-prefs': { expanded: true, tutorialDone: true }, schema: 1, ...LEGACY_SEED, presets: [PRESET] })) store.data.set(`stock-assist:${k}`, JSON.stringify(v));
-  context = await browser.newContext({ ...IPHONE, viewport: { width: 320, height: 640 } });
+  context = await browser.newContext({ ...IPHONE, viewport: { width: W, height: 640 } });
   await installUserscript(context, APP.dev, store);
   page = await context.newPage();
   await page.goto(server.url);
   await page.waitForFunction(() => !!(window as any).__stockAssist);
   const audit = async (label: string) => {
-    const bad = await page.evaluate(() => {
+    const bad = await page.evaluate((W) => {
       const host = document.querySelector('#stock-assist-host') as HTMLElement;
       const root = host.shadowRoot ?? host;
       const out: string[] = [];
       for (const b of root.querySelectorAll<HTMLElement>('button, input, select, textarea')) {
         const r = b.getBoundingClientRect();
         if (r.width === 0 || r.height === 0) continue;
-        if (r.right > 320.5 || r.left < -0.5) out.push(`はみ出し:${b.getAttribute('data-testid')}:${Math.round(r.left)}-${Math.round(r.right)}`);
+        if (r.right > W + 0.5 || r.left < -0.5) out.push(`はみ出し:${b.getAttribute('data-testid')}:${Math.round(r.left)}-${Math.round(r.right)}`);
         if (b.tagName === 'BUTTON' && r.height < 32) out.push(`小さい:${b.getAttribute('data-testid')}:${Math.round(r.height)}`);
       }
       return out;
-    });
+    }, W);
     expect(bad, label).toEqual([]);
   };
   await audit('main');
+  for (const id of ['status', 'start', 'stop']) await expect(tid(page, id)).toBeVisible();
   await gotoTab('settings');
   await audit('settings(一覧から選ぶ)');
   await tid(page, 'mode-manual').click();

@@ -638,9 +638,12 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     return `
       ${noticeHtml}${warnHtml}
       ${tierHtml()}
-      <div style="margin-top:8px"><span class="badge ${v.tone}" data-testid="status">${esc(v.label)}</span></div>
-      <p class="detail" data-testid="detail">${esc(v.detail)}</p>
-      ${activeProgress() ? `<p class="progress" role="status" aria-live="polite" data-testid="progress">${esc(activeProgress()!.text)}</p>` : ''}
+      <section class="statusbar" data-tone="${v.tone}" data-testid="statusbar">
+        <div class="st-label">いまの状態</div>
+        <span class="badge ${v.tone}" data-testid="status">${esc(v.label)}</span>
+        <p class="detail" data-testid="detail">${esc(v.detail)}</p>
+        ${activeProgress() ? `<p class="progress" role="status" aria-live="polite" data-testid="progress">${esc(activeProgress()!.text)}</p>` : ''}
+      </section>
       <div class="name" data-testid="product-name">${p ? esc(p.name) : '商品が未設定です'}</div>
       <div class="clock">現在 <span data-testid="clock">--:--:--</span>(日本時間)</div>
       <div class="count" data-testid="countdown" aria-label="販売開始までの残り時間">--:--:--</div>
@@ -651,12 +654,12 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
         <div>自動購入 <b data-testid="auto">${s.settings.autoPurchase ? 'ON' : 'OFF'}</b></div>
       </div>
       <div class="row">
-        <button class="b" data-testid="start" ${running ? 'disabled' : ''}>開始</button>
+        <button class="b go" data-testid="start" ${running ? 'disabled' : ''}>開始</button>
         <button class="b stop" data-testid="stop" ${running ? '' : 'disabled'}>停止</button>
       </div>
       <div class="row">
         <button class="b sub small" data-testid="open-product" ${p ? '' : 'disabled'}>商品ページを開く</button>
-        <button class="b pink small" data-testid="demo"${running ? ' disabled' : ''}>操作リハーサル(模擬のお店)</button>
+        <button class="b rehearsal small" data-testid="demo"${running ? ' disabled' : ''}>操作リハーサル(模擬のお店)</button>
       </div>
       <p class="note">Safariを開いたまま、画面を点けておいてください。画面ロック・他のアプリ・別タブにいる間は動作を保証できません。購入の決済は必ずご自身で行います。</p>`;
   }
@@ -938,7 +941,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <label class="sw"><input type="checkbox" data-testid="f-auto" ${dc('f-auto', !!s.settings.autoPurchase) ? 'checked' : ''}>上の注意を読んで、自動購入をオンにする</label>
       <div class="row"><button class="b" data-testid="save">設定を保存</button></div>
       ${presetsHtml(s)}
-      <div class="row"><button class="b sub small" data-testid="reset">${confirmReset ? '本当に初期化する(もう一度タップ)' : '設定を初期化'}</button></div>`;
+      <div class="row"><button class="b ghost small" data-testid="reset">${confirmReset ? '本当に初期化する(もう一度タップ)' : '設定を初期化'}</button></div>`;
   }
 
   /** 購入設定プリセット(この端末の中だけ)。保存するのは、いま「保存」してある設定。読み込んでも開始せず、自動購入は変えない */
@@ -954,7 +957,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
         .map(
           (p, i) => `<li style="border:1px solid #ddd;border-radius:8px;padding:6px 8px;margin:6px 0" data-testid="preset-${i}">
         <b>${esc(p.name)}</b><br><span class="note">${p.items.length}商品・${esc(yen(p.maxPrice))}・${esc(p.saleTime)}${p.items.some((it) => it.backup) ? '・予備あり' : ''}</span>
-        <div class="row" style="margin:4px 0 0"><button class="b sub small" data-testid="preset-load-${i}" data-name="${esc(p.name)}"${running ? ' disabled' : ''}>読み込む(開始しません)</button><button class="b sub small" data-testid="preset-del-${i}" data-name="${esc(p.name)}">削除</button></div></li>`,
+        <div class="row" style="margin:4px 0 0"><button class="b sub small" data-testid="preset-load-${i}" data-name="${esc(p.name)}"${running ? ' disabled' : ''}>読み込む(開始しません)</button><button class="b ghost small" data-testid="preset-del-${i}" data-name="${esc(p.name)}">削除</button></div></li>`,
         )
         .join('')}</ul>
       ${running ? '<p class="note">実行中は読み込めません。停止してから読み込んでください。</p>' : ''}
@@ -1264,7 +1267,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       </div>
       ${netHtml()}
       <p class="note" style="margin:4px 0">購入が終わったら、結果を自分で記録してください(「${esc(state?.product?.name ?? '商品未設定')}」として記録します。ツールは、購入の完了を自動では判断しません)。</p>
-      <div class="row"><button class="b sub small" data-testid="rec-ok">買えた(記録)</button><button class="b sub small" data-testid="rec-ng">買えなかった(記録)</button><button class="b sub small" data-testid="rec-clear"${records.length === 0 ? ' disabled' : ''}>記録を消す</button></div>`;
+      <div class="row"><button class="b sub small" data-testid="rec-ok">買えた(記録)</button><button class="b sub small" data-testid="rec-ng">買えなかった(記録)</button><button class="b ghost small" data-testid="rec-clear"${records.length === 0 ? ' disabled' : ''}>記録を消す</button></div>`;
   }
 
   // ---------------------------------------------------------------- ログ画面
@@ -1273,7 +1276,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     return `
       ${diagnosisHtml()}
       ${scoreHtml()}
-      <div class="row"><button class="b sub small" data-testid="clear-logs">${confirmClear ? '本当に削除する(もう一度タップ)' : 'ログを削除'}</button></div>
+      <div class="row"><button class="b ghost small" data-testid="clear-logs">${confirmClear ? '本当に削除する(もう一度タップ)' : 'ログを削除'}</button></div>
       <div class="row"><button class="b sub small" data-testid="copy-diag">診断情報をコピー</button><button class="b sub small" data-testid="copy-logs">ログをすべてコピー</button></div>
       <p class="note" data-testid="diag-msg" role="status" style="margin:0"></p>
       <p class="note" style="margin-top:0">画面には直近100件を表示します(保存は最大1000件。「ログをすべてコピー」は保存分の全件)。パスワード・カード情報・Cookie は記録されません。</p>
