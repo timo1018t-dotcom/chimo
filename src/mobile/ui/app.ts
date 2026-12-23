@@ -191,9 +191,6 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       void savePrefs();
       void refresh(true);
     },
-    onSoundFailed: () => {
-      addWarning('通知音を鳴らせませんでした。画面の表示でお知らせします(本体の消音スイッチ・音量も確認してください)。');
-    },
     openLive: (url) => win.location.assign(url),
     openDemo: () => {
       demoPicker = true;
@@ -326,7 +323,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     const c = (id: string) => layer.querySelector<HTMLInputElement>(`[data-testid="${id}"]`)?.checked ?? false;
     if (!layer.querySelector('[data-testid="f-url"]')) return;
     settingsDraft = {
-      'f-url': g('f-url'), 'f-qty': g('f-qty'), 'f-max': g('f-max'), 'f-time': g('f-time'), 'f-lead': g('f-lead'),
+      'f-url': g('f-url'), 'f-qty': g('f-qty'), 'f-max': g('f-max'), 'f-time': g('f-time'),
       'f-keyword': g('f-keyword'), 'f-options': g('f-options'), 'f-auto': c('f-auto'),
     };
     readRows();
@@ -609,7 +606,6 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <div class="grid">
         <div>希望数量 <b data-testid="qty">${p ? p.quantity : '-'}</b></div>
         <div>価格上限 <b data-testid="max">${p ? esc(yen(p.maxPrice)) : '-'}</b></div>
-        <div>通知音 <b data-testid="sound">${s.settings.soundEnabled ? 'ON' : 'OFF'}</b></div>
         <div>販売開始 <b>${esc(s.settings.saleTime)}</b></div>
         <div>自動購入 <b data-testid="auto">${s.settings.autoPurchase ? 'ON' : 'OFF'}</b></div>
       </div>
@@ -641,17 +637,13 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       warnings = ['ライセンス認証が必要です。'];
       return void (await refresh(true));
     }
-    // iOS の音声再生はユーザー操作の中でしか許可されない。最初に(待たずに)準備する。
-    const unlocking = feedback.unlock();
     warnings = [];
     const r = await rt.call({ t: 'start', mode: 'live' });
-    const audio = await unlocking;
     if (!r.ok) {
       warnings = [r.message ?? '開始できませんでした。設定を確認してください。'];
       screen = 'settings';
     } else {
       void feedback.acquireWakeLock();
-      if (audio !== 'running') warnings = ['通知音を準備できませんでした。画面の表示でお知らせします。'];
     }
     await refresh(true);
     if (r.ok) ensureController('開始ボタン', true);
@@ -845,12 +837,6 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       ${free ? '' : '<div class="row"><button class="b sub small" data-testid="item-add">+ アイテムを追加</button><button class="b sub small" data-testid="item-from-page">いま開いている商品ページをアイテムに追加</button></div>'}`}
       <h3>販売開始</h3>
       <label class="f">販売開始時刻(日本時間)<input type="time" data-testid="f-time" value="${esc(dv('f-time', s.settings.saleTime))}">${e('saleTime')}</label>
-      <label class="f">何分前に知らせるか(0〜120)<input type="number" inputmode="numeric" min="0" max="120" data-testid="f-lead" value="${esc(dv('f-lead', String(s.settings.leadMinutes)))}">${e('leadMinutes')}</label>
-      <h3>通知</h3>
-      <label class="sw"><input type="checkbox" data-testid="f-sound" ${s.settings.soundEnabled ? 'checked' : ''}>通知音を鳴らす</label>
-      <label class="sw"><input type="checkbox" data-testid="f-notify-lead" ${s.settings.notifyLead ? 'checked' : ''}>販売開始の前に知らせる</label>
-      <label class="sw"><input type="checkbox" data-testid="f-notify-stock" ${s.settings.notifyStock ? 'checked' : ''}>在庫ありを見つけたら知らせる</label>
-      <div class="row"><button class="b sub small" data-testid="sound-test">通知音をテスト</button></div>
       <h3>自動購入(本番のお店・自己責任)</h3>
       <div class="autowarn" role="note" data-testid="auto-notice">
         ${esc(PROFILE.autoNoticeHow)}<br>
@@ -938,13 +924,6 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       warnings = [];
       rerenderRows([...rows, { keyword: title, detail: '', quantity: '1', url }]);
     });
-    on('sound-test', 'click', async () => {
-      await feedback.unlock();
-      const ok = await feedback.beep();
-      feedback.vibrate();
-      settingsFlash = ok ? '通知音を鳴らしました。聞こえない場合は、消音スイッチと音量を確認してください。' : '通知音を鳴らせませんでした。画面の表示でお知らせします。';
-      render();
-    });
     on('save', 'click', async () => {
       const maxRaw = val('f-max');
       const url = val('f-url');
@@ -1014,10 +993,6 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       const settings: Settings = {
         saleTime: val('f-time'),
         days: s.settings.days,
-        leadMinutes: Number(val('f-lead') || '0'),
-        notifyLead: chk('f-notify-lead'),
-        notifyStock: chk('f-notify-stock'),
-        soundEnabled: chk('f-sound'),
         autoPurchase: chk('f-auto'),
       };
       fieldErrors = {};
@@ -1031,7 +1006,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       if (!sv.ok) fieldErrors = { ...fieldErrors, ...sv.errors };
       if (Object.keys(fieldErrors).length > 0) {
         settingsDraft = {
-          'f-url': val('f-url'), 'f-qty': val('f-qty'), 'f-max': val('f-max'), 'f-time': val('f-time'), 'f-lead': val('f-lead'),
+          'f-url': val('f-url'), 'f-qty': val('f-qty'), 'f-max': val('f-max'), 'f-time': val('f-time'),
           'f-keyword': val('f-keyword'), 'f-options': q<HTMLTextAreaElement>('f-options')?.value ?? '', 'f-auto': chk('f-auto'),
         };
         settingsFlash = '';
@@ -1105,7 +1080,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       `ライセンス: ${lic?.state ?? '-'}`,
       '',
       '[設定]',
-      `販売開始: ${s?.settings.saleTime ?? '-'} / 事前通知: ${s?.settings.notifyLead ? `${s.settings.leadMinutes}分前` : 'なし'} / 通知音: ${s?.settings.soundEnabled ? 'ON' : 'OFF'} / 自動購入: ${s?.settings.autoPurchase ? 'ON' : 'OFF'}`,
+      `販売開始: ${s?.settings.saleTime ?? '-'} / 自動購入: ${s?.settings.autoPurchase ? 'ON' : 'OFF'}`,
       `商品URL: ${p?.url ?? '(未設定)'}`,
       `商品名: ${p?.name ?? '-'} / 数量: ${p?.quantity ?? '-'} / 価格上限: ${p ? yen(p.maxPrice) : '-'}`,
       `商品名(複数行): ${(p?.titleKeyword ?? '(なし)').replace(/\n/g, ' / ')} / 種類: ${(p?.optionKeywords ?? []).join(' | ') || '(なし)'}`,
@@ -1180,7 +1155,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <h3>バージョン</h3>
       <p class="note" data-testid="version" style="margin-top:0">${esc(PROFILE.appTitle)} v${esc(d.version)}${d.build ? ` (build ${esc(d.build)})` : ''} / 保存方式: ${esc(kv.kind)}</p>
       <h3>基本の使いかた</h3>
-      <ul class="plain"><li>「設定」で商品と販売開始時刻を保存します。</li><li>「開始」を押して、Safariを前面に開いたまま待ちます。</li><li>時刻になると画面と音でお知らせします。</li><li>購入と決済は、ご自身で行います。</li></ul>
+      <ul class="plain"><li>「設定」で商品と販売開始時刻を保存します。</li><li>「開始」を押して、Safariを前面に開いたまま待ちます。</li><li>状態は画面に表示されます(通知音・端末通知はありません)。</li><li>購入と決済は、ご自身で行います。</li></ul>
       <div class="row"><button class="b sub small" data-testid="replay-tutorial">はじめの説明をもう一度見る</button></div>
       <h3>できないこと</h3>
       <ul class="plain"><li>購入の成功は保証できません。</li><li>画面ロック中・他アプリ使用中の動作は保証できません。</li><li>CAPTCHA・購入制限・順番待ち・アクセス制限は回避しません。</li><li>お店の利用規約を守ってご利用ください。</li></ul>
@@ -1188,7 +1163,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       <h3>更新手順</h3><p class="note" style="margin-top:0">noteの記事から新しい .user.js を入手し、Userscripts のフォルダ内の古いファイルと差し替えてください。設定は引き継がれます。</p>
       <h3>更新履歴</h3><ul class="plain">${(PROFILE.changes ?? CHANGELOG).map((c) => `<li>v${esc(c.v)}: ${esc(c.note)}</li>`).join('')}</ul>
       <h3>この端末の状態(診断)</h3>
-      <ul class="diag" data-testid="diag"><li>通知音: ${diag.audio}</li><li>画面スリープ防止: ${diag.wakeLock}</li><li>端末通知: ${diag.notification}</li><li>振動: ${diag.vibrate}</li><li>表示状態: ${doc.visibilityState}</li></ul>`;
+      <ul class="diag" data-testid="diag"><li>画面スリープ防止: ${diag.wakeLock}</li><li>表示状態: ${doc.visibilityState}</li></ul>`;
   }
 
   function wireAbout() {
@@ -1201,7 +1176,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   // ---------------------------------------------------------------- チュートリアル
   const TUTORIAL = [
     { h: `${PROFILE.appTitle} へようこそ`, p: '限定商品の販売開始を見逃さないための、非公式の購入支援ツールです。お店とは関係がありません。' },
-    { h: '使いかたは3ステップ', p: '① 「設定」で商品と販売開始時刻を保存 ② 「開始」を押してSafariを開いたまま待つ ③ 時刻になったら画面と音でお知らせ。購入と決済はご自身で行います。' },
+    { h: '使いかたは3ステップ', p: '① 「設定」で商品と販売開始時刻を保存 ② 「開始」を押してSafariを開いたまま待つ ③ 状態は画面に表示されます。購入と決済はご自身で行います。' },
     { h: 'まずは「デモを体験」', p: '実際の購入はせず、模擬ストアで流れを試せます。販売の自動操作は、お店の許諾が確認できた範囲だけ有効です。' },
   ];
 
@@ -1277,7 +1252,6 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   async function launchDemo(scenario: Scenario, cfgOverride?: Partial<MockCfg>): Promise<DemoSession> {
     if (blocked()) throw new Error('license required');
     demoPicker = false;
-    feedback.unlock().catch(() => undefined); // 選択のタップ内で音を準備する
     const holder = doc.createElement('div');
     // オーバーレイを先に描画して iframe の入れ物を確保する
     demo = { scenario, engine: null as never, end: async () => undefined };
@@ -1354,7 +1328,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     if (state?.run.running) {
       void feedback.acquireWakeLock();
       if (away > 3000) {
-        const msg = `約${Math.round(away / 1000)}秒間、画面が見えない状態でした。その間は通知が遅れている可能性があります。`;
+        const msg = `約${Math.round(away / 1000)}秒間、画面が見えない状態でした。その間は画面の表示が遅れている可能性があります。`;
         addWarning(msg);
         void rt.store.addLog({ product: state.activeProduct?.name ?? '-', event: '画面が見えない状態から復帰', state: 'visibility', durationMs: away }, now());
       }

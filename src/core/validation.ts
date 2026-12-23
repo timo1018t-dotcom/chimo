@@ -132,7 +132,8 @@ export function validateSettings(s: Settings): ValidationResult {
   const errors: Record<string, string> = {};
   if (!parseTime(s.saleTime)) errors['saleTime'] = '時刻は 12:00 のように入力してください';
   if (s.days.length === 0) errors['days'] = '曜日を1つ以上選んでください';
-  if (!Number.isInteger(s.leadMinutes) || s.leadMinutes < 0 || s.leadMinutes > 120)
+  // 通知の項目はモバイル版では廃止(保存しない)。ある場合(Chrome 拡張)だけ確かめる。
+  if (s.leadMinutes !== undefined && (!Number.isInteger(s.leadMinutes) || s.leadMinutes < 0 || s.leadMinutes > 120))
     errors['leadMinutes'] = '事前通知は0〜120分で指定してください';
   return { ok: Object.keys(errors).length === 0, errors };
 }

@@ -124,6 +124,21 @@ describe('notifications', () => {
     await service.handle({ t: 'notify', key: 'b', title: 't', message: 'm', kind: 'error' });
     expect(env.sounds).toBe(1);
   });
+  it('noAlerts(モバイル): 事前通知・在庫通知・販売開始の通知・音を出さず、状態・エラーは出す。事前通知のアラームも作らない', async () => {
+    const { service, store, env } = await liveReady();
+    env.noAlerts = true;
+    await store.setSettings({ ...DEFAULT_SETTINGS, notifyLead: true, leadMinutes: 5, notifyStock: true, soundEnabled: true });
+    for (const kind of ['lead', 'stock', 'manual', 'sale'] as const)
+      await service.handle({ t: 'notify', key: `k-${kind}`, title: 't', message: 'm', kind });
+    expect(env.notifications.length).toBe(0);
+    await service.handle({ t: 'notify', key: 'q', title: '順番待ち', message: 'm', kind: 'queue' });
+    await service.handle({ t: 'notify', key: 'e', title: 'エラー', message: 'm', kind: 'error' });
+    expect(env.notifications.length).toBe(2);
+    expect(env.sounds).toBe(0);
+    await service.handle({ t: 'start', mode: 'live' });
+    expect(env.alarms.has(ALARM_LEAD)).toBe(false);
+    expect(env.alarms.has(ALARM_SALE)).toBe(true); // 販売タイマーは維持
+  });
   it('sound test always plays', async () => {
     const { service, store, env } = await liveReady();
     await store.setSettings({ ...DEFAULT_SETTINGS, soundEnabled: false });

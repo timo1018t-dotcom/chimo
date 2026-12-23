@@ -59,10 +59,10 @@ export interface Settings {
   /** 対象曜日 0=日 ... 6=土 (日本時間) */
   days: number[];
   /** 販売開始の何分前に通知するか (0 で無効) */
-  leadMinutes: number;
-  notifyLead: boolean;
-  notifyStock: boolean;
-  soundEnabled: boolean;
+  leadMinutes?: number;
+  notifyLead?: boolean;
+  notifyStock?: boolean;
+  soundEnabled?: boolean;
   /**
    * 本番のお店で、自動でカートに入れ、チェックアウト画面まで進める機能を使うか。
    * 既定は false(利用者が自分で、規約を確認したうえでオンにする)。

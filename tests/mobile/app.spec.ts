@@ -71,13 +71,12 @@ async function manual() {
   await expect(tid(page, 'f-keyword')).toBeVisible();
 }
 
-async function fillSettings(v: { url?: string; name?: string; qty?: string; max?: string; time?: string; lead?: string }) {
+async function fillSettings(v: { url?: string; name?: string; qty?: string; max?: string; time?: string }) {
   if (v.url !== undefined) await tid(page, 'f-url').fill(v.url);
   if (v.name !== undefined) await tid(page, 'f-keyword').fill(v.name);
   if (v.qty !== undefined) await tid(page, 'f-qty').fill(v.qty);
   if (v.max !== undefined) await tid(page, 'f-max').fill(v.max);
   if (v.time !== undefined) await tid(page, 'f-time').fill(v.time);
-  if (v.lead !== undefined) await tid(page, 'f-lead').fill(v.lead);
 }
 
 const JST_NOON_BEFORE = JST_MS(2026, 12, 2, 11, 59, 30);
@@ -152,12 +151,15 @@ test('設定: 入力チェック(赤字)→ 正しく保存 → 再読み込み�
   await expect(tid(page, 'err-url')).toContainText('https');
   await expect(tid(page, 'err-quantity')).toContainText('1〜99');
 
-  await fillSettings({ url: LIVE_URL, name: 'テスト商品', qty: '2', max: '4500', time: '18:30', lead: '10' });
-  await tid(page, 'f-sound').uncheck();
+  await fillSettings({ url: LIVE_URL, name: 'テスト商品', qty: '2', max: '4500', time: '18:30' });
+  // 通知の設定欄は廃止
+  for (const id of ['f-sound', 'f-lead', 'f-notify-lead', 'f-notify-stock', 'sound-test']) await expect(tid(page, id)).toHaveCount(0);
   await tid(page, 'save').click();
   await expect(tid(page, 'flash')).toContainText('保存しました');
   expect(saved('product')).toMatchObject({ url: LIVE_URL, name: 'テスト商品', quantity: 2, maxPrice: 4500 });
-  expect(saved('settings')).toMatchObject({ saleTime: '18:30', leadMinutes: 10, soundEnabled: false });
+  expect(saved('settings')).toMatchObject({ saleTime: '18:30' });
+  // 旧キーは再保存しない
+  for (const k of ['leadMinutes', 'notifyLead', 'notifyStock', 'soundEnabled']) expect(saved('settings')).not.toHaveProperty(k);
   await page.screenshot({ path: 'docs/screenshots/app-iphone-settings.png', fullPage: false });
 
   await page.reload();
@@ -165,12 +167,11 @@ test('設定: 入力チェック(赤字)→ 正しく保存 → 再読み込み�
   await expect(tid(page, 'f-url')).toHaveValue(LIVE_URL);
   await expect(tid(page, 'f-max')).toHaveValue('4500');
   await expect(tid(page, 'f-time')).toHaveValue('18:30');
-  await expect(tid(page, 'f-sound')).not.toBeChecked();
   await gotoTab('main');
   await expect(tid(page, 'product-name')).toHaveText('テスト商品');
   await expect(tid(page, 'qty')).toHaveText('2');
   await expect(tid(page, 'max')).toContainText('4,500');
-  await expect(tid(page, 'sound')).toHaveText('OFF');
+  await expect(tid(page, 'sound')).toHaveCount(0);
 });
 
 test('設定(v1.6.0): どの商品も同じ「プルダウン+個数」。4つ選ぶと URL は1つのカートリンク。その他は自分で入力。削除・保存・再読み込み', async () => {
@@ -402,7 +403,7 @@ test('開始→待機中→カウントダウン→販売開始の通知(画面)
 
   await advance(30_000);
   await expect(tid(page, 'status')).toHaveText('販売開始');
-  await expect(page.locator('#stock-assist-host >> .notice')).toContainText('販売開始の時刻です');
+  await expect(page.locator('#stock-assist-host >> .notice')).toHaveCount(0); // 通知(ポップアップ)は廃止。状態表示だけ
   await page.screenshot({ path: 'docs/screenshots/app-iphone-started.png' });
 });
 
@@ -435,7 +436,7 @@ test('休止中に販売開始時刻を過ぎていた場合は、警告を出�
       flow: { runId: 'r1', step: 'watching', cartAttempted: false, detectedAt: null, timestamps: {}, stopCode: null },
     },
   });
-  await expect(page.locator('#stock-assist-host >> .notice')).toContainText('販売開始時刻を過ぎていました');
+  await expect(page.locator('#stock-assist-host >> .notice')).toHaveCount(0);
   await gotoTab('logs');
   await expect(tid(page, 'log-list')).toContainText('休止中に販売開始時刻を過ぎました');
   // 設定の時刻(12:00)で、次に来る販売開始時刻へ送られる。ここでは時計が 11:59:30 なので当日の 12:00。
@@ -465,18 +466,15 @@ test('画面が見えなかった時間・通信切断の警告', async () => {
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
 });
 
-// ------------------------------------------------------------------ 通知音
-test('通知音テスト: 使えれば鳴らし、使えなければ画面表示にフォールバック', async () => {
-  await open();
+// ------------------------------------------------------------------ 通知の廃止
+test('通知の廃止: 診断に通知音/端末通知/振動が無い。旧キーの入った設定でも動き、再保存で消える', async () => {
+  await open({ seed: LIVE_SEED });
+  await gotoTab('about');
+  for (const w of ['通知音', '端末通知', '振動']) await expect(tid(page, 'diag')).not.toContainText(w);
   await gotoTab('settings');
-  await tid(page, 'sound-test').click();
-  await expect(tid(page, 'flash')).toContainText('通知音を鳴らしました');
-  await context.close();
-  await open({ noAudio: true });
-  await gotoTab('settings');
-  await tid(page, 'sound-test').click();
-  await expect(tid(page, 'flash')).toContainText('鳴らせませんでした');
-  await expect(tid(page, 'f-url')).toBeVisible(); // 落ちない
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  for (const k of ['leadMinutes', 'notifyLead', 'notifyStock', 'soundEnabled']) expect(saved('settings')).not.toHaveProperty(k);
 });
 
 // ------------------------------------------------------------------ ログ

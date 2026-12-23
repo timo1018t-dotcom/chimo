@@ -1,4 +1,4 @@
-import { Feedback } from '../notifications/feedback';
+import { Feedback } from './pocFeedback';
 import { createKv, type KvEnv } from '../storage/kv';
 import { mountPoc } from './panel';
 

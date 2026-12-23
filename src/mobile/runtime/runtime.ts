@@ -7,7 +7,7 @@ import type { Feedback } from '../notifications/feedback';
 import { kvArea, type CachedArea } from '../storage/kvArea';
 import type { Kv } from '../storage/kv';
 
-/** 画面内に出す通知(iOS では端末通知が使えるとは限らないため、これが主役) */
+/** 画面内に出す状態・エラーの表示(通知機能ではない。順番待ち・チェックアウト到達・停止など) */
 export interface Notice {
   id: number;
   at: number;
@@ -22,13 +22,12 @@ export const DEMO_ORIGIN = `https://${DEMO_HOST}`;
 
 export interface RuntimeDeps {
   kv: Kv;
+  /** 画面スリープ防止のみ(通知音・振動・端末通知は廃止) */
   feedback: Feedback;
   version: string;
   now?: () => number;
   /** 通知が発生したとき(画面に表示する) */
   onNotice?: (n: Notice) => void;
-  /** 音が鳴らせなかったとき */
-  onSoundFailed?: () => void;
   /** 本番サイトの商品ページを開く(通常は同じタブで移動) */
   openLive?: (url: string) => void;
   /** デモ用の模擬ストアを開く */
@@ -65,6 +64,7 @@ export function createRuntime(d: RuntimeDeps): Runtime {
     uuid: () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `run-${now()}-${++seq}`),
     version: d.version,
     extensionOrigin: DEMO_ORIGIN,
+    noAlerts: true, // 通知機能は廃止(事前通知・在庫通知・音・振動・端末通知は出さない)
     ...(d.tier ? { tier: d.tier } : {}),
     async notify(id, title, message, sticky) {
       const kind = (id.startsWith('open:') ? id.split(':')[1] : id.split(':')[0]) as NotifyKind;
@@ -72,12 +72,9 @@ export function createRuntime(d: RuntimeDeps): Runtime {
       notices.push(n);
       if (notices.length > 20) notices.shift();
       d.onNotice?.(n);
-      d.feedback.notify(title, message); // 使えれば端末通知も(補助)
     },
     async playSound() {
-      const ok = await d.feedback.beep();
-      d.feedback.vibrate();
-      if (!ok) d.onSoundFailed?.();
+      /* 通知音は廃止 */
     },
     async setAlarm(name, when) {
       alarms.set(name, when);

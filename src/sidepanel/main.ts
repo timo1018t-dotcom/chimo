@@ -295,10 +295,10 @@ function renderSettings(s: AppState): Node[] {
   test.addEventListener('click', () => void send({ t: 'testSound' }));
   out.push(
     el('div', { class: 'card' }, el('h2', {}, '通知'),
-      check('f-notifyLead', '販売開始前に通知する', s.settings.notifyLead),
-      field('f-leadMinutes', '何分前に通知するか(0〜120)', 'number', v('f-leadMinutes', String(s.settings.leadMinutes)), { min: '0', max: '120' }),
-      check('f-notifyStock', '在庫を確認したときに通知する', s.settings.notifyStock),
-      check('f-soundEnabled', '通知音を鳴らす', s.settings.soundEnabled),
+      check('f-notifyLead', '販売開始前に通知する', s.settings.notifyLead !== false),
+      field('f-leadMinutes', '何分前に通知するか(0〜120)', 'number', v('f-leadMinutes', String(s.settings.leadMinutes ?? 5)), { min: '0', max: '120' }),
+      check('f-notifyStock', '在庫を確認したときに通知する', s.settings.notifyStock !== false),
+      check('f-soundEnabled', '通知音を鳴らす', s.settings.soundEnabled !== false),
       test,
     ),
   );
