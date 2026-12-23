@@ -111,3 +111,187 @@ export function measured(inner: FetchFn, record: (kind: NetKind, ms: number, res
     }
   };
 }
+
+// ---------------------------------------------------------------- 保存(未保存分の退避・併合)
+/**
+ * 保存の方針:
+ * - 測定のたびに、未保存の分(差分)だけを localStorage に「同期で」退避する(画面遷移・終了で非同期の保存が間に合わなくても残る)。
+ * - 本保存は、まとめて・あとで行う。保存のたびに最新の保存値を読み直し、差分だけを足す(他のタブの古い全件で上書きしない)。
+ * - 二重に数えないよう、ページごとの連番(測定の順番)と「どこまで保存したか」(_w)で判定する。再読み込み・重複したイベント・
+ *   他のタブによる回収があっても、同じ測定は1回しか入らない。
+ * - 保存するのは 連番・種別・所要ms・結果 だけ(URL・個人情報なし)。
+ */
+export type PendingSample = [seq: number, kind: NetKind, ms: number, result: NetResult];
+export const NET_KEY = 'net-quality';
+export const PENDING_PREFIX = 'stock-assist:net-pending:';
+export const MAX_PENDING = 300;
+export const MAX_PAGES = 20;
+
+export interface NetKv {
+  get<T>(key: string, fallback: T): Promise<T>;
+  set(key: string, value: unknown): Promise<void>;
+}
+export interface NetLocal {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+  removeItem(k: string): void;
+  key(i: number): string | null;
+  readonly length: number;
+}
+
+function validWater(x: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!x || typeof x !== 'object') return out;
+  for (const [k, v] of Object.entries(x as Record<string, unknown>)) if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+  return Object.fromEntries(Object.entries(out).slice(-MAX_PAGES));
+}
+
+export function validPending(x: unknown): PendingSample[] {
+  if (!Array.isArray(x)) return [];
+  return x
+    .filter(
+      (s): s is PendingSample =>
+        Array.isArray(s) && Number.isFinite(s[0]) && NET_KINDS.includes(s[1]) && typeof s[2] === 'number' && Number.isFinite(s[2]) && s[2] >= 0 && (s[3] === 0 || s[3] === 1 || s[3] === 2 || s[3] === 3),
+    )
+    .slice(-MAX_PENDING);
+}
+
+/** 保存してある値に、あるページの未保存の差分だけを足す(そのページで保存済みの連番より後のものだけ) */
+export function applyPending(stored: unknown, pageId: string, samples: readonly PendingSample[]): NetStore & { _w: Record<string, number> } {
+  let store = validNet(stored);
+  const w = validWater((stored as { _w?: unknown } | null | undefined)?._w);
+  const mark = w[pageId] ?? -1;
+  let max = mark;
+  for (const s of samples) {
+    if (s[0] <= mark) continue;
+    store = addSample(store, s[1], s[2], s[3]);
+    max = Math.max(max, s[0]);
+  }
+  if (max !== mark) {
+    delete w[pageId];
+    w[pageId] = max;
+  }
+  return { ...store, _w: Object.fromEntries(Object.entries(w).slice(-MAX_PAGES)) };
+}
+
+export interface NetSink {
+  /** 保存してある値を読み、前のページが退避したままの未保存分を回収する */
+  load(): Promise<void>;
+  record(kind: NetKind, ms: number, result: NetResult): void;
+  /** 未保存分を、同期で退避したうえで、保存を始める(pagehide・非表示・終了のとき) */
+  flush(): Promise<void>;
+  /** 画面に出す値(保存済み + 未保存) */
+  view(): NetStore;
+  dispose(): void;
+}
+
+export function createNetSink(o: { kv: NetKv; local?: NetLocal | null; pageId: string; delayMs?: number; retryMs?: number }): NetSink {
+  const { kv, local, pageId } = o;
+  const delayMs = o.delayMs ?? 5000;
+  const retryMs = o.retryMs ?? 30_000;
+  const myKey = PENDING_PREFIX + pageId;
+  let committed: NetStore = emptyNet();
+  let pending: PendingSample[] = [];
+  let seq = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let chain: Promise<void> = Promise.resolve();
+  let disposed = false;
+
+  const persist = (): void => {
+    try {
+      if (!local) return;
+      if (pending.length === 0) local.removeItem(myKey);
+      else local.setItem(myKey, JSON.stringify({ s: pending }));
+    } catch {
+      /* 退避できなくても、メモリと通常の保存は続ける */
+    }
+  };
+  const schedule = (ms: number): void => {
+    if (timer !== null || disposed) return;
+    timer = setTimeout(() => {
+      timer = null;
+      void flush();
+    }, ms);
+  };
+
+  const commit = async (id: string, samples: readonly PendingSample[]): Promise<void> => {
+    // 保存のたびに最新の保存値を読み直し、差分だけを足す
+    const merged = applyPending(await kv.get<unknown>(NET_KEY, {}), id, samples);
+    await kv.set(NET_KEY, merged);
+    committed = validNet(merged);
+  };
+
+  const doFlush = async (): Promise<void> => {
+    if (pending.length === 0) return;
+    const batch = pending.slice();
+    const top = batch[batch.length - 1]?.[0] ?? -1;
+    try {
+      await commit(pageId, batch);
+      pending = pending.filter((s) => s[0] > top);
+      persist();
+    } catch {
+      schedule(retryMs); // 失敗しても退避は残る。あとで再試行する
+    }
+  };
+  function flush(): Promise<void> {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    persist(); // 同期の退避(保存が間に合わなくても残す)
+    chain = chain.then(doFlush, doFlush);
+    return chain;
+  }
+
+  const recover = async (): Promise<void> => {
+    if (!local) return;
+    const keys: string[] = [];
+    try {
+      for (let i = 0; i < local.length; i++) {
+        const k = local.key(i);
+        if (k && k.startsWith(PENDING_PREFIX) && k !== myKey) keys.push(k);
+      }
+    } catch {
+      return;
+    }
+    for (const k of keys.slice(0, MAX_PAGES)) {
+      try {
+        const raw = local.getItem(k);
+        const samples = validPending((raw ? (JSON.parse(raw) as { s?: unknown }) : {}).s);
+        if (samples.length) await commit(k.slice(PENDING_PREFIX.length), samples);
+        local.removeItem(k);
+      } catch {
+        /* 回収できなければ残す(次回また試す) */
+      }
+    }
+  };
+
+  return {
+    async load() {
+      try {
+        committed = validNet(await kv.get<unknown>(NET_KEY, {}));
+      } catch {
+        committed = emptyNet();
+      }
+      chain = chain.then(recover, recover);
+      await chain;
+    },
+    record(kind, ms, result) {
+      if (!Number.isFinite(ms) || ms < 0) return;
+      pending.push([seq++, kind, Math.round(Math.min(ms, 600_000)), result]);
+      if (pending.length > MAX_PENDING) pending = pending.slice(-MAX_PENDING);
+      persist();
+      schedule(delayMs);
+    },
+    flush,
+    view() {
+      let s = committed;
+      for (const p of pending) s = addSample(s, p[1], p[2], p[3]);
+      return s;
+    },
+    dispose() {
+      void flush();
+      disposed = true;
+    },
+  };
+}

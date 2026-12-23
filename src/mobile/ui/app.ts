@@ -5,7 +5,7 @@ import { deriveProductName, parseKeywordLines, parseOptionList } from '../../cor
 import { applyItems, draftToItem, emptyDraft, itemToDraft, moveItem, productItems, type ItemDraft } from '../../core/itemdraft';
 import { classifyFailure, preflight, type Check } from '../../core/diagnose';
 import { addRecord, DURATION_LABEL, scoreboard, validRecords, type DurationKind, type PurchaseRecord } from '../../core/results';
-import { addSample, emptyNet, measured, NET_KINDS, NET_LABEL, summarize, validNet, type NetStore } from '../../core/netquality';
+import { createNetSink, measured, NET_KINDS, NET_LABEL, summarize } from '../../core/netquality';
 import { applyPreset, deletePreset, savePreset, validPresets, type Preset } from '../../core/presets';
 import { applyObservation, mergedCatalog, searchCatalog, validOverlay, type Overlay } from '../../core/catalogtools';
 import { formatCountdown, toJst } from '../../core/scheduler';
@@ -128,17 +128,26 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   /** カタログの価格・確認日の、端末内の反映(通常の取得で読めた商品データのうち、検証に通ったものだけ。ID・名前・型番は変えない) */
   let overlay: Overlay = validOverlay(await kv.get<unknown>('catalog-overlay', {}));
   // 通信品質(既存のHTTPリクエスト1回ごとの実測ms。種別・ms・結果だけ。URLは保存しない)
-  let net: NetStore = validNet(await kv.get<unknown>('net-quality', emptyNet()));
-  let netSaveTimer: ReturnType<typeof setTimeout> | null = null;
-  const recordNet: Parameters<typeof measured>[1] = (kind, ms, result) => {
-    net = addSample(net, kind, ms, result);
-    // 保存は、まとめて・あとで(購入の処理を待たせない)
-    if (netSaveTimer === null)
-      netSaveTimer = setTimeout(() => {
-        netSaveTimer = null;
-        void kv.set('net-quality', net).catch(() => {});
-      }, 5000);
+  let localStore: Storage | null = null;
+  try {
+    localStore = win.localStorage ?? null;
+  } catch {
+    /* 使えない環境では、未保存分の退避なしで続ける */
+  }
+  const netSink = createNetSink({
+    kv,
+    local: localStore,
+    pageId: `p${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+  });
+  await netSink.load();
+  const recordNet = netSink.record;
+  const flushNet = () => void netSink.flush();
+  // 画面遷移・終了・非表示のときは、未保存分をすぐ退避する(5秒のタイマーを待たない)
+  win.addEventListener('pagehide', flushNet);
+  const onHiddenFlush = () => {
+    if (doc.visibilityState === 'hidden') flushNet();
   };
+  doc.addEventListener('visibilitychange', onHiddenFlush);
   let presetMsg = '';
   let presetNameDraft = '';
   const observe = (o: { title: string; variants: { id: number; name: string; price: number | null }[] }): void => {
@@ -1238,7 +1247,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     return `<h3>通信品質(1回の通信の所要ms)</h3>
       <div class="notice" data-testid="net-quality">
         <ul style="margin:4px 0;padding-left:18px">${NET_KINDS.map((k) => {
-          const m = summarize(net[k]);
+          const m = summarize(netSink.view()[k]);
           return `<li data-kind="${k}">${esc(NET_LABEL[k])}: ${m.count === 0 ? '記録なし' : `${m.count}件・中央値 ${ms(m.answered.median)}・最大 ${ms(m.answered.max)}・エラー ${m.httpErrors + m.errors}・タイムアウト ${m.timeouts}`}</li>`;
         }).join('')}</ul>
         <span class="note">上の「実測の所要時間」は、販売開始時刻からの経過です。こちらは、通信1回にかかった時間で、別のものです。直近${100}件(種別ごと)まで。URLや個人情報は残しません。追加の通信はしていません。</span>
@@ -1678,6 +1687,9 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       clearInterval(timer);
       if (preciseTimer) clearTimeout(preciseTimer);
       clearInterval(licenseTimer);
+      netSink.dispose();
+      win.removeEventListener('pagehide', flushNet);
+      doc.removeEventListener('visibilitychange', onHiddenFlush);
       controller?.stop();
       doc.removeEventListener('visibilitychange', onVisibility);
       win.removeEventListener('pageshow', onVisibility);

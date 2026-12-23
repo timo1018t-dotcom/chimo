@@ -1141,3 +1141,25 @@ for (const W of [320, 390]) test(`狭い画面(幅${W}px): 各画面で横には
   await tid(page, 'demo').click();
   await audit('リハーサル選択');
 });
+
+test('通信品質: 5秒未満で遷移して退避されたままの測定は、再読み込みで回収され、さらに再読み込みしても二重にならない', async () => {
+  await open({ seed: { ...LEGACY_SEED, 'net-quality': { list: [[100, 0]], product: [], cart: [], add: [], other: [] } } });
+  // 前のページが5秒たたないうちに遷移し、保存が間に合わず、退避だけが残った状態
+  await page.evaluate(() => localStorage.setItem('stock-assist:net-pending:pDead', JSON.stringify({ s: [[0, 'list', 300, 0], [1, 'cart', 40, 0]] })));
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).__stockAssist);
+  await gotoTab('logs');
+  await expect(tid(page, 'net-quality').locator('[data-kind="list"]')).toContainText('2件');
+  await expect(tid(page, 'net-quality').locator('[data-kind="cart"]')).toContainText('1件');
+  expect(await page.evaluate(() => localStorage.getItem('stock-assist:net-pending:pDead'))).toBeNull(); // 回収したら退避は消える
+  // 同じ退避が重複して残っていても(別のタブ・再表示)、二重に数えない
+  await page.evaluate(() => localStorage.setItem('stock-assist:net-pending:pDead', JSON.stringify({ s: [[0, 'list', 300, 0], [1, 'cart', 40, 0]] })));
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).__stockAssist);
+  await gotoTab('logs');
+  await expect(tid(page, 'net-quality').locator('[data-kind="list"]')).toContainText('2件');
+  await expect(tid(page, 'net-quality').locator('[data-kind="cart"]')).toContainText('1件');
+  const s = saved('net-quality');
+  expect(s.list).toEqual([[100, 0], [300, 0]]);
+  expect(JSON.stringify(s)).not.toMatch(/https?:/);
+});
