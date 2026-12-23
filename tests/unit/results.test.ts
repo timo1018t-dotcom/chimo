@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addRecord, scoreboard, validRecords, type PurchaseRecord } from '../../src/core/results';
+import { addRecord, durationKind, scoreboard, scoreboard as sb, validRecords, type PurchaseRecord } from '../../src/core/results';
 import { canonName } from '../../src/core/text';
 import type { LogEntry } from '../../src/types';
 
@@ -52,5 +52,33 @@ describe('成績の集計(既存ログの所要時間・手で記録した結果
     expect(r[0]!.product).toBe('p50');
     expect(validRecords([{ ts: 1 }, rec('a', true), null])).toHaveLength(1);
     expect(validRecords('x')).toEqual([]);
+  });
+});
+
+const L = (o: Partial<LogEntry>): LogEntry => ({ ts: 't', date: 'd', time: 't', product: 'P', event: '', state: 'diag', ...o });
+describe('所要時間の種類別集計', () => {
+  const logs = [
+    L({ state: 'in_stock', event: '高速: カートに追加 販売開始から400ms', durationMs: 400 }),
+    L({ state: 'arrive', event: 'カート画面に到達(販売開始から900ms)', durationMs: 900 }),
+    L({ state: 'arrive', event: '順番待ちの画面(待機列。決済の画面ではありません)に到達', durationMs: 2000 }),
+    L({ state: 'arrive', event: 'チェックアウト画面に到達', durationMs: 3000 }),
+    L({ state: 'waiting', event: '販売開始時刻(予定 20:00・ツールが処理した時刻との差 30ms)', durationMs: 30 }),
+    L({ state: 'diag', event: '何か', durationMs: 5 }),
+    L({ state: 'error', event: '止まった' }),
+  ];
+  it('見つけるまでの時間と、到達・遅れを混ぜずに集計する', () => {
+    const b = sb(logs, [{ ts: 't', date: 'd', time: 't', product: 'P', ok: true }]);
+    expect(b.kinds.detect.count).toBe(1);
+    expect(b.kinds.detect.median).toBe(400);
+    expect(b.kinds.cart.median).toBe(900);
+    expect(b.kinds.queue.median).toBe(2000);
+    expect(b.kinds.checkout.median).toBe(3000);
+    expect(b.kinds.lag.median).toBe(30);
+    expect(durationKind(logs[5]!)).toBeNull();
+  });
+  it('失敗・待機列・チェックアウト到達・手動の結果を区別して数える', () => {
+    const b = sb(logs, [{ ts: 't', date: 'd', time: 't', product: 'P', ok: true }, { ts: 't', date: 'd', time: 't', product: 'P', ok: false }]);
+    expect(b.outcomes).toEqual({ failed: 1, queued: 1, checkout: 1, bought: 1, missed: 1 });
+    expect(sb(logs, []).outcomes.bought).toBe(0); // 買えた は手で記録したときだけ
   });
 });

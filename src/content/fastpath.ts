@@ -34,6 +34,8 @@ export interface FastDeps {
   markAttempt: (attempted: boolean, detail: string) => Promise<void>;
   /** 原因の特定のための記録 */
   log?: (message: string) => void;
+  /** 通常の取得で読めた商品データの通知(カタログの価格を、端末の中だけで検証して反映するため。新しい通信はしない) */
+  observe?: (o: { title: string; variants: { id: number; name: string; price: number | null }[] }) => void;
   /** 画面に出す進み具合(確認のたびに呼ぶ。止まっているのではないと分かるように) */
   progress?: (p: FastProgress) => void;
   /**

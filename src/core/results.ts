@@ -34,7 +34,47 @@ export interface ProductScore {
   missed: number;
 }
 
+/** 実測の所要時間(ms)の種類。「見つけるまで」と、画面への到達・処理の遅れは、混ぜずに別々に集計する */
+export type DurationKind = 'detect' | 'cart' | 'checkout' | 'queue' | 'lag';
+export const DURATION_LABEL: Record<DurationKind, string> = {
+  detect: '商品を見つけるまで(販売開始から)',
+  cart: 'カート画面に着くまで(販売開始から)',
+  checkout: 'チェックアウト画面に着くまで(販売開始から)',
+  queue: '順番待ちの画面に着くまで(販売開始から)',
+  lag: '販売開始時刻のあと、ツールが処理を始めるまでの遅れ',
+};
+
+/** ログ1件の所要時間の種類。所要時間が無い・どれにも当てはまらないものは null(集計に入れない) */
+export function durationKind(l: LogEntry): DurationKind | null {
+  if (typeof l.durationMs !== 'number' || !Number.isFinite(l.durationMs) || l.durationMs < 0) return null;
+  if (l.state === 'in_stock') return 'detect';
+  if (l.state === 'arrive') {
+    if (l.event.startsWith('カート画面')) return 'cart';
+    if (l.event.startsWith('チェックアウト画面')) return 'checkout';
+    if (l.event.startsWith('順番待ちの画面')) return 'queue';
+    return null;
+  }
+  if ((l.state === 'waiting' || l.state === 'late') && /^(販売開始時刻|休止中に販売開始時刻)/.test(l.event)) return 'lag';
+  return null;
+}
+
+/** 到達・失敗・手動の結果の件数(区別して数える。「買えた」は、手で記録したものだけ) */
+export interface Outcomes {
+  /** 停止・エラーの記録 */
+  failed: number;
+  /** 順番待ちの画面に着いた回数(決済ではありません) */
+  queued: number;
+  /** チェックアウト画面に着いた回数(支払いの確定ではありません) */
+  checkout: number;
+  /** 手で記録: 買えた / 買えなかった */
+  bought: number;
+  missed: number;
+}
+
 export interface Scoreboard {
+  /** 種類別の所要時間の集計(実測。既存のログを読むだけで、新しい通信はしない) */
+  kinds: Record<DurationKind, Stats>;
+  outcomes: Outcomes;
   /** ログ全体: 見つけるまでの時間の集計(既存のログの所要時間。新しい通信はしない) */
   detect: Stats;
   /** 停止・エラーの記録の数 */
@@ -69,7 +109,21 @@ export function scoreboard(logs: readonly LogEntry[], records: readonly Purchase
     else e.missed++;
   }
   const products = [...by.values()].map((e) => ({ name: e.name, found: e.ms.length, detect: stats(e.ms), bought: e.bought, missed: e.missed }));
+  const byKind: Record<DurationKind, number[]> = { detect: [], cart: [], checkout: [], queue: [], lag: [] };
+  for (const l of logs) {
+    const k = durationKind(l);
+    if (k) byKind[k].push(l.durationMs as number);
+  }
+  const arrived = (label: string) => logs.filter((l) => l.state === 'arrive' && l.event.startsWith(label)).length;
   return {
+    kinds: { detect: stats(byKind.detect), cart: stats(byKind.cart), checkout: stats(byKind.checkout), queue: stats(byKind.queue), lag: stats(byKind.lag) },
+    outcomes: {
+      failed: logs.filter((l) => l.state === 'error').length,
+      queued: arrived('順番待ちの画面'),
+      checkout: arrived('チェックアウト画面'),
+      bought: records.filter((r) => r.ok).length,
+      missed: records.filter((r) => !r.ok).length,
+    },
     detect: stats(all),
     stops: logs.filter((l) => l.state === 'error').length,
     products,

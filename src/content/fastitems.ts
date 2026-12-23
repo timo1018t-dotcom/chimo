@@ -270,7 +270,13 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       limit = null;
     }
     const t = (json as { title?: unknown } | null)?.title;
-    return { path, title: typeof t === 'string' ? t : fallbackTitle, variants, limit };
+    const title = typeof t === 'string' ? t : fallbackTitle;
+    try {
+      d.observe?.({ title, variants: variants.map((v) => ({ id: v.id, name: v.name, price: v.price })) });
+    } catch {
+      /* 反映の失敗で、購入の流れは止めない */
+    }
+    return { path, title, variants, limit };
   };
 
   /** 一覧ページを読み、アイテムごとに、商品名に合う商品のパス(詳細を商品名に含むものを先に)と、一覧の枠のボタンを返す */

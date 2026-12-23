@@ -49,6 +49,8 @@ export interface ControllerDeps {
   directCheckout?: boolean;
   /** 高速モードで、一覧ページの印付きURLと、一覧のデータ版を使う(省略時 true) */
   fastSources?: boolean;
+  /** 通常の取得で読めた商品データの通知(カタログの価格の反映用。新しい通信はしない) */
+  onObserve?: FastDeps['observe'];
 }
 
 /** 画面に出す進み具合 */
@@ -555,6 +557,7 @@ export class Controller {
       sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
       parseHtml: (html) => new DOMParser().parseFromString(html, 'text/html'),
       adapter: this.d.adapter,
+      ...(this.d.onObserve ? { observe: this.d.onObserve } : {}),
       shouldContinue: () => !this.ended,
       canProceed: async () => {
         // 最新の状態で、確かめる(実行が止められた・商品が無効になった・すでにカートに入れた、なら進まない)
