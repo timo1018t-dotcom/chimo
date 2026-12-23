@@ -153,6 +153,7 @@ test('複数のアイテム: 商品ページを開いて「アイテムに追加
   await page.waitForFunction(() => !!(window as any).__stockAssist);
   await tid(page, 'tab-settings').click();
   await expect(tid(page, 'items-note')).toContainText('商品ページのURLが必要です');
+  if (!(await tid(page, 'detail-box').evaluate((e) => (e as HTMLDetailsElement).open))) await tid(page, 'detail-toggle').click(); // 詳細設定は、ふだんは折り畳み
   await tid(page, 'item-from-page').click();
   await expect(tid(page, 'item-url-0')).toHaveValue(`${ORIGIN}/products/222?variant=2220`);
   await expect(tid(page, 'item-keyword-0')).toHaveValue('ハロウィン マスコット(ハチワレ)');

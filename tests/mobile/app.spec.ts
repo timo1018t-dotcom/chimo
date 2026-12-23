@@ -280,6 +280,7 @@ test('設定: お店のトップページ+商品名(複数行)+種類(任意)を
   await tid(page, 'save').click();
   await expect(tid(page, 'err-url')).toContainText('商品名');
   await tid(page, 'f-keyword').fill('大福\nムースクリーム\n');
+  if (!(await tid(page, 'detail-box').evaluate((e) => (e as HTMLDetailsElement).open))) await tid(page, 'detail-toggle').click(); // 詳細設定は、ふだんは折り畳み
   await tid(page, 'f-options').fill('ブルーベリー\nグアバ\n');
   await tid(page, 'save').click();
   await expect(tid(page, 'flash')).toContainText('保存しました');
@@ -475,6 +476,113 @@ test('通知の廃止: 診断に通知音/端末通知/振動が無い。旧キ�
   await tid(page, 'save').click();
   await expect(tid(page, 'flash')).toContainText('保存しました');
   for (const k of ['leadMinutes', 'notifyLead', 'notifyStock', 'soundEnabled']) expect(saved('settings')).not.toHaveProperty(k);
+});
+
+// ------------------------------------------------------------------ 商品行の共通化・詳細設定・診断
+const LEGACY_SEED = {
+  product: { id: 'p1', name: '大福', url: 'https://www.mellojoyjapan.com/', quantity: 3, maxPrice: 2500, enabled: true, titleKeyword: '大福', optionKeywords: ['グアバ', 'ブルーベリー'] },
+  settings: { saleTime: '12:00', days: [0, 1, 2, 3, 4, 5, 6], autoPurchase: true },
+};
+
+test('設定: 詳細設定は、ふだんは折り畳まれる(種類・ほかのアイテム)。基本項目は見えたまま', async () => {
+  await open();
+  await gotoTab('settings');
+  await manual();
+  await expect(tid(page, 'f-keyword')).toBeVisible();
+  await expect(tid(page, 'f-qty')).toBeVisible();
+  await expect(tid(page, 'f-max')).toBeVisible();
+  await expect(tid(page, 'f-options')).toBeHidden();
+  await tid(page, 'detail-toggle').click();
+  await expect(tid(page, 'f-options')).toBeVisible();
+  await expect(tid(page, 'item-add')).toBeVisible();
+});
+
+test('設定: 旧設定(単品)→複数→単品の往復で、種類の優先順・数量・価格上限・自動購入が保たれる。通知の旧キーは増えない', async () => {
+  await open({ seed: LEGACY_SEED });
+  await gotoTab('settings');
+  await manual();
+  await expect(tid(page, 'detail-box')).toHaveJSProperty('open', true); // 種類が入っているので、開いている
+  await expect(tid(page, 'f-options')).toHaveValue('グアバ\nブルーベリー');
+  // 単品 → 複数
+  await tid(page, 'item-add').click();
+  await tid(page, 'item-keyword-0').fill('ラバスト');
+  await tid(page, 'item-detail-0').fill('ハチワレ、ちいかわ');
+  await tid(page, 'item-qty-0').fill('2');
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  const multi = saved('product');
+  expect(multi).toMatchObject({ quantity: 3, maxPrice: 2500, titleKeyword: '大福', optionKeywords: ['グアバ', 'ブルーベリー'] });
+  expect(multi.items).toEqual([
+    { keyword: '大福', detail: ['グアバ', 'ブルーベリー'], quantity: 3 },
+    { keyword: 'ラバスト', detail: ['ハチワレ', 'ちいかわ'], quantity: 2 },
+  ]);
+  expect(saved('settings')).toMatchObject({ autoPurchase: true });
+  // 複数 → 単品
+  await page.reload();
+  await gotoTab('settings');
+  await manual();
+  await tid(page, 'item-remove-0').click();
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  const single = saved('product');
+  expect(single.items).toBeUndefined();
+  expect(single).toMatchObject({ quantity: 3, maxPrice: 2500, titleKeyword: '大福', optionKeywords: ['グアバ', 'ブルーベリー'] });
+  expect(saved('settings')).toMatchObject({ autoPurchase: true });
+  for (const k of ['leadMinutes', 'notifyLead', 'notifyStock', 'soundEnabled']) expect(saved('settings')).not.toHaveProperty(k);
+});
+
+test('設定: 種類は、改行・読点・カンマで区切れて、書いた順に保存される(先頭の商品も追加行も同じ)', async () => {
+  await open({ seed: LEGACY_SEED });
+  await gotoTab('settings');
+  await manual();
+  await tid(page, 'f-options').fill('C、A,B\nD');
+  await tid(page, 'item-add').click();
+  await tid(page, 'item-keyword-0').fill('X');
+  await tid(page, 'item-detail-0').fill('z，y\nx');
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  const p = saved('product');
+  expect(p.optionKeywords).toEqual(['C', 'A', 'B', 'D']);
+  expect(p.items[1].detail).toEqual(['z', 'y', 'x']);
+});
+
+test('設定: 追加した行は、上下に動かせる(動かした順で保存される)', async () => {
+  await open({ seed: LEGACY_SEED });
+  await gotoTab('settings');
+  await manual();
+  for (const k of ['A', 'B', 'C']) {
+    await tid(page, 'item-add').click();
+    const n = (await page.locator('[data-item-row]').count()) - 1;
+    await tid(page, `item-keyword-${n}`).fill(k);
+  }
+  await expect(tid(page, 'item-up-0')).toBeDisabled();
+  await tid(page, 'item-down-0').click(); // A を下へ → B, A, C
+  await tid(page, 'item-up-2').click(); // C を上へ → B, C, A
+  await expect(tid(page, 'item-keyword-0')).toHaveValue('B');
+  await expect(tid(page, 'item-keyword-1')).toHaveValue('C');
+  await expect(tid(page, 'item-keyword-2')).toHaveValue('A');
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  expect(saved('product').items.map((i: { keyword: string }) => i.keyword)).toEqual(['大福', 'B', 'C', 'A']);
+});
+
+test('ログ画面: 販売前の診断と、失敗の分類(根拠。ログが無ければ「不明」)', async () => {
+  await open({ seed: LEGACY_SEED });
+  await gotoTab('logs');
+  await expect(tid(page, 'preflight')).toContainText('販売開始の時刻');
+  await expect(tid(page, 'preflight')).toContainText('合計 3 点');
+  await expect(tid(page, 'preflight').locator('[data-id="auto"]')).toHaveAttribute('data-level', 'ok');
+  await expect(tid(page, 'failure')).toHaveAttribute('data-category', 'unknown');
+  await expect(tid(page, 'failure')).toContainText('判断できません');
+});
+
+test('ログ画面: エラーのログがあれば、分類と根拠が出る', async () => {
+  const entry = { ts: '2026-12-02T03:00:00.000Z', date: '2026-12-02', time: '12:00:00.100', product: 'x', event: '自動停止', state: 'error', error: 'access_restricted: 429' };
+  await open({ seed: { ...LEGACY_SEED, logs: [entry] } });
+  await gotoTab('logs');
+  await expect(tid(page, 'failure')).toHaveAttribute('data-category', 'access_restricted');
+  await expect(tid(page, 'failure')).toContainText('根拠');
+  await expect(tid(page, 'failure')).toContainText('access_restricted: 429');
 });
 
 // ------------------------------------------------------------------ ログ

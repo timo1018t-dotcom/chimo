@@ -65,6 +65,7 @@ test('Mellojoy 版・複数のアイテム: 設定(商品名+詳細+個数)を�
   await tid(page, 'mode-manual').click(); // これまでの「URL を自分で入力する」方法(v1.6.0 から既定は「一覧から選ぶ」)
   await tid(page, 'f-url').fill(`${ORIGIN}/`);
   await tid(page, 'f-keyword').fill('ハロウィン');
+  if (!(await tid(page, 'detail-box').evaluate((e) => (e as HTMLDetailsElement).open))) await tid(page, 'detail-toggle').click(); // 詳細設定は、ふだんは折り畳み
   await tid(page, 'f-options').fill('うさぎ');
   await tid(page, 'item-add').click();
   await tid(page, 'item-keyword-0').fill('ハロウィン');
