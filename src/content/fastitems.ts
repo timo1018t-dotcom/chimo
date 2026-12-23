@@ -71,6 +71,8 @@ interface Row {
   variantId: number | null;
   /** カタログで選んだ種類か(一覧の枠のボタンの種類IDと照らし合わせて探す) */
   catalog: boolean;
+  /** 予備のとき、代わりになる本命の番号(本命は null)。本命が「明確に売り切れ」のときだけ使う */
+  backupOf: number | null;
 }
 
 interface Cand {
@@ -171,6 +173,8 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       path,
       variantId,
       catalog,
+      // 予備は、すぐ上が本命のときだけ紐付く。1つ目は本命
+      backupOf: it.backup === true && i >= 1 && items[i - 1]?.backup !== true ? i : null,
     };
   });
   // 1個だけ入れたアイテムは、残りも同じ種類で入れる(詳細の言葉では選び直さない)
@@ -189,12 +193,23 @@ export async function runFastItems(product: Product, since: number, policy: Fast
   const addedQty: Record<string, number> = { ...(opts.addedQty ?? {}) };
   const rejects = new Map<number, number>();
   const active = (): Row[] => rows.filter((r) => !done.has(r.no));
+  /** 予備の相手(本命 ⇄ 予備)。本命・予備のどちらかが入れ終わった・あきらめたら、もう一方も探さない(同時には買わない) */
+  const partnerOf = (no: number): number | null => {
+    const me = rows.find((r) => r.no === no);
+    if (me?.backupOf != null) return me.backupOf;
+    return rows.find((r) => r.backupOf === no)?.no ?? null;
+  };
+  const withPartner = (nos: number[]): number[] => [...new Set(nos.flatMap((n) => [n, ...(partnerOf(n) !== null ? [partnerOf(n) as number] : [])]))];
+  for (const n of [...done]) for (const m of withPartner([n])) done.add(m);
+  /** 直近の確認で「明確に売り切れ」だった本命。予備は、ここに本命が入ったときだけ読む・使う(通信を増やさないため) */
+  const soldOutPrimaries = new Set<number>();
+  const standby = (r: Row): boolean => r.backupOf !== null && !soldOutPrimaries.has(r.backupOf);
   const listingOk = !policy.productOnly && d.adapter.productKey(base) === null;
   const searchAll = rows.filter((r) => r.path === null && (r.kws.length > 0 || r.catalog) && listingOk);
   const skipped = rows.filter((r) => r.path === null && !searchAll.includes(r) && !done.has(r.no));
   /** いま探すアイテム(一覧から探すもの / 商品ページのURLがあるもの) */
-  const searchNow = (): Row[] => searchAll.filter((r) => !done.has(r.no));
-  const fixedNow = (): string[] => [...new Set(active().map((r) => r.path).filter((p): p is string => p !== null))];
+  const searchNow = (): Row[] => searchAll.filter((r) => !done.has(r.no) && !standby(r));
+  const fixedNow = (): string[] => [...new Set(active().filter((r) => !standby(r)).map((r) => r.path).filter((p): p is string => p !== null))];
   const searchRows = searchNow();
   const fixedPaths = fixedNow();
   const perPoll = fixedPaths.length + (searchRows.length > 0 ? 1 : 0);
@@ -332,12 +347,30 @@ export async function runFastItems(product: Product, since: number, policy: Fast
   let lastSig = '';
 
   /** 選べたアイテムから、チェックアウトを開く。何も選べなければ null */
-  const decide = async (cands: Map<string, Cand>, perRow: Map<number, { path: string; title: string }[]>, cards: Map<string, { id: number; enabled: boolean }>): Promise<FastResult | null> => {
+  const decide = async (
+    cands: Map<string, Cand>,
+    perRow: Map<number, { path: string; title: string }[]>,
+    cards: Map<string, { id: number; enabled: boolean }>,
+    /** この確認で、読む対象に入れていた予備(本命が売り切れと分かる前は読まない) */
+    backupsRead: ReadonlySet<number> = new Set(),
+  ): Promise<FastResult | null> => {
     const picks: Pick[] = [];
+    /** 本命が売り切れと分かったばかりで、予備をまだ読んでいない行(次の確認で読む。それまで進まない) */
+    const pendingBackup: number[] = [];
     const notes: string[] = [];
     /** アイテムごとの状態(v1.6.1): 買える / 売り切れ / 未陳列(一覧に出ていない) / 在庫不明(出ているが、在庫を読めない) */
     const state = new Map<number, string>();
     for (const r of active()) {
+      // 予備: 本命が「明確に売り切れ」のときだけ。未陳列・在庫不明・エラーのときは使わない
+      if (r.backupOf !== null && state.get(r.backupOf) !== '売り切れ') {
+        state.set(r.no, '予備(待機)');
+        continue;
+      }
+      if (r.backupOf !== null && !backupsRead.has(r.no)) {
+        state.set(r.no, '予備(確認待ち)');
+        pendingBackup.push(r.no);
+        continue;
+      }
       const order: { path: string; title: string }[] = r.path ? [{ path: r.path, title: '' }] : (perRow.get(r.no) ?? []);
       let got: Pick | null = null;
       let soldOut = false;
@@ -376,6 +409,14 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       }
       picks.push(got);
     }
+    if (pendingBackup.length > 0) {
+      soldOutPrimaries.clear();
+      for (const r of rows) if (state.get(r.no) === '売り切れ' && rows.some((b) => b.backupOf === r.no)) soldOutPrimaries.add(r.no);
+      log(`本命が売り切れのため、予備(${pendingBackup.join(',')}つ目)を次の確認から読みます。それまで進みません`);
+      return null;
+    }
+    soldOutPrimaries.clear();
+    for (const r of rows) if (state.get(r.no) === '売り切れ' && rows.some((b) => b.backupOf === r.no)) soldOutPrimaries.add(r.no);
     // 同じ種類はまとめる。同じ商品の合計が購入上限を超えないように減らす(上のアイテムを優先)
     const lines: Line[] = [];
     const usedPerPath = new Map<string, number>();
@@ -406,11 +447,12 @@ export async function runFastItems(product: Product, since: number, policy: Fast
     if (lines.some((l) => !Number.isSafeInteger(l.id) || l.id <= 0 || !Number.isSafeInteger(l.qty) || l.qty < 1)) {
       return { status: 'failed', reason: '種類IDか数量が正しくありません', cartTouched: false };
     }
-    const missingRows = (): string[] => active().filter((r) => !picks.some((p) => p.row === r)).map((r) => `${r.no}(${state.get(r.no) === '買える' ? '上限・価格' : (state.get(r.no) ?? '-')})`);
+    const missingRows = (): string[] => active().filter((r) => !picks.some((p) => p.row === r) && state.get(r.no) !== '予備(待機)').map((r) => `${r.no}(${state.get(r.no) === '買える' ? '上限・価格' : (state.get(r.no) ?? '-')})`);
     if (mode === 'cart') return toCart(lines, picks, missingRows());
     if (mode === 'queue') {
       // 全部そろってから、まとめて入れる(所有者の指示 12-17)。時間(2分)の最後の確認でもそろわなければ、そのとき入れられる分だけ
-      const all = active().every((r) => picks.some((p) => p.row === r));
+      // 予備は、本命の代わり(本命が売り切れで、予備が買えるときだけ。待機中の予備は数えない)
+      const all = active().every((r) => state.get(r.no) === '予備(待機)' ? true : picks.some((p) => p.row === r) || (r.backupOf === null && rows.some((b) => b.backupOf === r.no && picks.some((p) => p.row === b))));
       if (!all && d.now() - since < policy.windowMs - interval) return null;
       if (!all) log(`${Math.round(policy.windowMs / 1000)}秒たってもそろわないため、いま入れられる分だけ入れます(まだのアイテム: ${missingRows().join(',')})`);
       return addInQueue(lines, picks);
@@ -484,6 +526,9 @@ export async function runFastItems(product: Product, since: number, policy: Fast
     await d.markAttempt(true, `高速(複数): ${first.row.no}つ目を1個だけ、チェックアウトを直接開く(${label.slice(0, 120)})`);
     const id = String(first.v.id);
     const partial: Record<string, number> = {};
+    // 予備を選んだときは本命を、本命を選んだときは予備を、もう探さない(同時には買わない)
+    const partner = partnerOf(first.row.no);
+    if (partner !== null) done.add(partner);
     if (first.row.quantity <= 1) {
       done.add(first.row.no);
       doneQty[id] = (doneQty[id] ?? 0) + 1;
@@ -500,7 +545,7 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       elapsedMs: d.now() - since,
       polls,
       detectedAt,
-      rows: first.row.quantity <= 1 ? [first.row.no] : [],
+      rows: [...(first.row.quantity <= 1 ? [first.row.no] : []), ...(partner !== null ? [partner] : [])],
       doneQty: { ...doneQty },
       partial,
     };
@@ -521,8 +566,11 @@ export async function runFastItems(product: Product, since: number, policy: Fast
         const n = (rejects.get(p.row.no) ?? 0) + 1;
         rejects.set(p.row.no, n);
         if (n >= MAX_QUEUE_REJECTS) {
-          done.add(p.row.no);
-          dropped.add(p.row.no);
+          // 本命(予備)をあきらめたら、その予備(本命)にも替えない(明確な売り切れではないため)
+          for (const m of withPartner([p.row.no])) {
+            done.add(m);
+            dropped.add(m);
+          }
           log(`${p.row.no}つ目: ${MAX_QUEUE_REJECTS}回続けてカートに入らなかったため、あきらめます(${why})`);
         }
       }
@@ -546,7 +594,7 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       }
       for (const p of picks) {
         if (ok.some((l) => l.id === p.v.id)) {
-          done.add(p.row.no);
+          for (const m of withPartner([p.row.no])) done.add(m); // 本命と予備は、同時に入れない
           newly.push(p.row.no);
         }
       }
@@ -561,11 +609,11 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       const known = knownIds(lines);
       if (items.some((i) => !known.has(i.id))) {
         // 開き直すと、登録していない商品までチェックアウトに入ってしまう。開き直さずに止める
-        await opts.onAdded?.(newly, { ...addedQty }, [...dropped], { ...doneQty });
+        await opts.onAdded?.(withPartner(newly), { ...addedQty }, [...dropped], { ...doneQty });
         return { status: 'failed', reason: 'カートに、登録していない商品があります。チェックアウトは開き直しません(カートの中身をご自身で確かめてください)', cartTouched: true };
       }
     }
-    await opts.onAdded?.(newly, { ...addedQty }, [...dropped], { ...doneQty });
+    await opts.onAdded?.(withPartner(newly), { ...addedQty }, [...dropped], { ...doneQty });
     if (newly.length === 0) {
       if (active().length > 0) return null;
       return { status: 'failed', reason: 'まだ入れていないアイテムは、カートに入りませんでした(あきらめました)', cartTouched: false };
@@ -587,6 +635,8 @@ export async function runFastItems(product: Product, since: number, policy: Fast
   const pollOnce = async (): Promise<FastResult | null> => {
     try {
       if (active().length === 0) return null;
+      // この確認で読む対象に入っている予備(本命が売り切れと分かったあと)
+      const readBackups = new Set(rows.filter((r) => r.backupOf !== null && !done.has(r.no) && !standby(r)).map((r) => r.no));
       const listingP = searchNow().length > 0 ? searchListing() : Promise.resolve({ perRow: new Map<number, { path: string; title: string }[]>(), cards: new Map<string, { id: number; enabled: boolean }>() });
       const fixedP = Promise.all(fixedNow().map((p) => readProduct(p, '')));
       listingP.catch(() => undefined);
@@ -612,7 +662,7 @@ export async function runFastItems(product: Product, since: number, policy: Fast
       const sr = searchNow();
       const found = sr.filter((r) => (listing.perRow.get(r.no) ?? []).length > 0).length;
       seen = `商品データ${cands.size}件を確認${sr.length > 0 ? `・一覧で見つかったアイテム${found}/${sr.length}` : ''}`;
-      const run = chain.then(() => (final ? null : decide(cands, listing.perRow, listing.cards)));
+      const run = chain.then(() => (final ? null : decide(cands, listing.perRow, listing.cards, readBackups)));
       chain = run.catch(() => undefined);
       const r = await run;
       if (r) return r;

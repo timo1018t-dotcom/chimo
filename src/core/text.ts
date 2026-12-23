@@ -42,3 +42,25 @@ export function deriveProductName(url: string, keywordRaw: string): string {
     return '商品';
   }
 }
+
+/** 型番らしい文字列(英数字を - や _ でつないだもの、または英字+数字の並び)。表記ゆれの吸収の対象にしない */
+const MODEL_CODE = /[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+|[A-Za-z]+[0-9][A-Za-z0-9]*|[0-9]+[A-Za-z][A-Za-z0-9]*/g;
+
+/**
+ * 名前の表記ゆれをそろえた「比べる用」の文字列(集計で、同じ商品をまとめるために使う。買う商品を探す処理(normText)は変えない)。
+ *  - 型番らしい部分は、全角→半角にするだけ。大文字・小文字も、ハイフンも、そのまま(厳密。違う型番は、まとまらない)
+ *  - ほかの部分: 全角・半角、大文字・小文字、空白、括弧、中黒、ハイフンの種類の違いをそろえる
+ *  - 言葉は消さない(種類・キャラクターの名前は、そのまま比べる)
+ */
+export function canonName(raw: string): string {
+  const s = raw.normalize('NFKC').replace(/[‐‑–—−]/g, '-');
+  let out = '';
+  let last = 0;
+  for (const m of s.matchAll(MODEL_CODE)) {
+    out += canonPlain(s.slice(last, m.index));
+    out += m[0];
+    last = (m.index ?? 0) + m[0].length;
+  }
+  return out + canonPlain(s.slice(last));
+}
+const canonPlain = (t: string): string => t.toLowerCase().replace(/[\s【】「」『』()（）[\]［］{}<>・･,、，。.:：;；!！?？"'“”‘’~〜]+/g, '');

@@ -104,6 +104,10 @@ export function validateItems(items: ProductItem[], shopUrl: string, extensionOr
   const shop = findAdapter(shopUrl);
   for (const [i, it] of items.entries()) {
     const no = `${i + 1}つ目のアイテム`;
+    if (it?.backup === true) {
+      if (i === 0) return `${no}: 1つ目は本命にしてください(予備は、2つ目以降の、本命のすぐ下に置きます)`;
+      if (items[i - 1]?.backup === true) return `${no}: 予備は、本命1つに1つまでです(予備のすぐ下には置けません)`;
+    }
     const kws = parseKeywordLines(it?.keyword ?? '');
     if (kws.some((k) => k.length > 60)) return `${no}: 商品名は、1行60文字以内にしてください`;
     if (!Array.isArray(it?.detail) || it.detail.length > 10 || it.detail.some((d) => typeof d !== 'string' || d.length > 60)) return `${no}: 詳細は10個まで・1つ60文字以内にしてください`;

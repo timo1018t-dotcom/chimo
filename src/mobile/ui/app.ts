@@ -4,6 +4,7 @@ import { ERROR_GUIDE } from '../../core/errors';
 import { deriveProductName, parseKeywordLines, parseOptionList } from '../../core/text';
 import { applyItems, draftToItem, emptyDraft, itemToDraft, moveItem, productItems, type ItemDraft } from '../../core/itemdraft';
 import { classifyFailure, preflight, type Check } from '../../core/diagnose';
+import { addRecord, scoreboard, validRecords, type PurchaseRecord } from '../../core/results';
 import { formatCountdown, toJst } from '../../core/scheduler';
 import { statusView, type StatusView } from '../../core/status';
 import { MAX_ITEMS, validateProduct, validateSettings } from '../../core/validation';
@@ -24,6 +25,9 @@ import { FREE_QUANTITY, FREE_TOP_URL, PAID_PURCHASE_URL, type Tier } from '../..
 type Screen = 'main' | 'settings' | 'logs' | 'about';
 /** 設定画面の、2つ目以降のアイテムの入力欄の内容(先頭の商品と同じ形。core/itemdraft.ts) */
 type ItemRow = ItemDraft;
+
+/** 行の「予備」チェックの説明 */
+const BK_HINT = '予備にする(すぐ上の本命が、明確に売り切れのときだけ買います。未陳列・在庫が分からない・エラーのときは買いません。本命と予備は同時に入れません)';
 
 export const CHANGELOG = [
   { v: '1.6.3', note: 'お店の確認を、販売開始の約1秒後から約0.3秒ごとにした(これまでは5秒後から0.4秒ごと)。複数の商品を選んだときは、まず1つ目の商品を1個だけ、すぐチェックアウトで開く(これまでと同じ速さ)。順番待ちの画面になったら、残りの商品(1つ目の残りの個数も)が全部買える状態になったときに、まとめてカートに入れて、チェックアウトを開き直す(2分たってもそろわなければ、入れられる分だけ。順番待ちは飛ばさない)。順番待ちにならなければ、1つ目の1個だけで支払い画面になる。順番が来たら、チェックアウトの商品と個数を確かめてください。' },
@@ -114,6 +118,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   await migrate(kv);
   let prefs: UiPrefs = { expanded: true, tutorialDone: false, ...(await kv.get<Partial<UiPrefs>>('ui-prefs', {})) };
   const savePrefs = () => kv.set('ui-prefs', prefs);
+  /** 手で記録した購入の結果(この端末の中だけ。ツールは購入の完了を自動では判断しない) */
+  let records: PurchaseRecord[] = validRecords(await kv.get<unknown>('purchase-records', []));
 
   let screen: Screen = 'main';
   let warnings: string[] = [];
@@ -295,7 +301,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   }
   /** 画面の回転・大きさの変化: 覚えている位置に置き直す(はみ出さないように) */
   function onViewportChange(): void {
-    if (press?.moved) return;
+    // 指を離した通知が届かず press が残っても、10秒たてば無効(onPillDown と同じ基準)。残ったままだと回転で置き直されない
+    if (press?.moved && Date.now() - press.at < 10_000) return;
     const el = q('expand');
     if (el) placePill(el);
   }
@@ -333,7 +340,13 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     const els = [...layer.querySelectorAll<HTMLElement>('[data-item-row]')];
     if (!layer.querySelector('[data-testid="item-add"]')) return;
     const g = (el: HTMLElement, k: string) => el.querySelector<HTMLInputElement>(`[data-k="${k}"]`)?.value ?? '';
-    itemsDraft = els.map((el) => ({ keyword: g(el, 'keyword'), detail: g(el, 'detail'), quantity: g(el, 'qty'), url: g(el, 'url') }));
+    itemsDraft = els.map((el) => ({
+      keyword: g(el, 'keyword'),
+      detail: g(el, 'detail'),
+      quantity: g(el, 'qty'),
+      url: g(el, 'url'),
+      ...(el.querySelector<HTMLInputElement>('[data-k="backup"]')?.checked && !el.querySelector<HTMLInputElement>('[data-k="backup"]')?.disabled ? { backup: true } : {}),
+    }));
   }
   const rowsOf = (s: AppState): ItemRow[] =>
     itemsDraft ??
@@ -674,16 +687,17 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     keyword: string;
     detail: string;
     qty: string;
+    backup?: boolean;
   }
   let catRows: CatRow[] | null = null;
   function catRowsOf(p: Product | null): CatRow[] {
     if (catRows) return catRows;
-    const toRow = (variantId: number | undefined, keyword: string, detail: string[], qty: number): CatRow => {
+    const toRow = (variantId: number | undefined, keyword: string, detail: string[], qty: number, backup = false): CatRow => {
       const item = variantId ? catalogById(variantId) : undefined;
-      return { cat: item ? String(item.variantId) : keyword.trim() ? 'other' : '', keyword: item ? catalogKeyword(item) : keyword, detail: item ? '' : detail.join('、'), qty: String(qty || 1) };
+      return { cat: item ? String(item.variantId) : keyword.trim() ? 'other' : '', keyword: item ? catalogKeyword(item) : keyword, detail: item ? '' : detail.join('、'), qty: String(qty || 1), ...(backup ? { backup: true } : {}) };
     };
     if (!p) return [{ cat: '', keyword: '', detail: '', qty: '1' }];
-    if ((p.items?.length ?? 0) >= 2) return (p.items ?? []).map((it) => toRow(it.variantId, it.keyword, it.detail, it.quantity));
+    if ((p.items?.length ?? 0) >= 2) return (p.items ?? []).map((it) => toRow(it.variantId, it.keyword, it.detail, it.quantity, it.backup === true));
     return [toRow(p.variantId, p.titleKeyword ?? '', p.optionKeywords ?? [], p.quantity)];
   }
   const catItemsOf = (rows: CatRow[]): ProductItem[] =>
@@ -691,9 +705,9 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       .map((r): ProductItem | null => {
         const item = /^\d+$/.test(r.cat) ? catalogById(Number(r.cat)) : undefined;
         const quantity = Number(r.qty || '1');
-        if (item) return { keyword: catalogKeyword(item), detail: [], quantity, variantId: item.variantId };
+        if (item) return { keyword: catalogKeyword(item), detail: [], quantity, variantId: item.variantId, ...(r.backup ? { backup: true } : {}) };
         if (r.cat === 'other' && parseKeywordLines(r.keyword).length > 0)
-          return draftToItem({ keyword: r.keyword, detail: r.detail, quantity: String(quantity), url: '' });
+          return draftToItem({ keyword: r.keyword, detail: r.detail, quantity: String(quantity), url: '', ...(r.backup ? { backup: true } : {}) });
         return null;
       })
       .filter((x): x is ProductItem => x !== null);
@@ -726,6 +740,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
           <label class="f">種類(任意。改行・「、」・カンマで区切れます。書いた順が優先)<textarea rows="2" autocomplete="off" data-k="detail" data-testid="cat-detail-${i}" style="width:100%;box-sizing:border-box;font:inherit;padding:8px">${esc(r.detail)}</textarea></label>
         </div>
         <label class="f">個数<input type="number" inputmode="numeric" min="1" max="99" data-k="qty" data-testid="cat-qty-${i}" value="${esc(r.qty)}"></label>
+        ${i > 0 ? `<label class="f" style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-k="backup" data-testid="cat-backup-${i}"${r.backup && !rows[i - 1]?.backup ? ' checked' : ''}${rows[i - 1]?.backup ? ' disabled' : ''}><span>${BK_HINT}</span></label>` : ''}
       </div>`,
         )
         .join('')}</div>
@@ -748,7 +763,8 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
     const read = (): CatRow[] =>
       [...box.querySelectorAll<HTMLElement>('[data-cat-row]')].map((el) => {
         const g = (k: string) => el.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(`[data-k="${k}"]`)?.value ?? '';
-        return { cat: g('cat'), keyword: g('keyword'), detail: g('detail'), qty: g('qty') };
+        const bk = el.querySelector<HTMLInputElement>('[data-k="backup"]');
+        return { cat: g('cat'), keyword: g('keyword'), detail: g('detail'), qty: g('qty'), ...(bk?.checked && !bk.disabled ? { backup: true } : {}) };
       });
     const syncUrl = () => {
       const u = q<HTMLInputElement>('f-url');
@@ -840,6 +856,7 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
         <label class="f">詳細(任意。種類・キャラクターなど。改行・「、」・カンマで区切れます。書いた順が優先)<textarea rows="2" autocomplete="off" data-k="detail" data-testid="item-detail-${i}" style="width:100%;box-sizing:border-box;font:inherit;padding:8px">${esc(r.detail)}</textarea></label>
         <label class="f">個数<input type="number" inputmode="numeric" min="1" max="99" data-k="qty" data-testid="item-qty-${i}" value="${esc(r.quantity)}"></label>
         <label class="f">商品ページのURL(${PROFILE.itemUrlRequired ? '必須' : '任意'})<input type="url" inputmode="url" autocomplete="off" data-k="url" data-testid="item-url-${i}" value="${esc(r.url)}"></label>
+        <label class="f" style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-k="backup" data-testid="item-backup-${i}"${r.backup && !(i > 0 && rowsOf(s)[i - 1]?.backup) ? ' checked' : ''}${i > 0 && rowsOf(s)[i - 1]?.backup ? ' disabled' : ''}><span>${BK_HINT}</span></label>
       </div>`,
         )
         .join('')}
@@ -1067,11 +1084,26 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
       </div>`;
   }
 
+  /** 成績の集計: ログの所要時間(新しい通信はしない)と、手で記録した結果 */
+  function scoreHtml(): string {
+    const b = scoreboard(logs, records);
+    const sec = (ms: number) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(2)}秒` : '-');
+    return `<h3>成績の集計(この端末の中だけ)</h3>
+      <div class="notice" data-testid="score">
+        見つけるまでの時間(販売開始から。ログの記録): ${b.detect.count === 0 ? '記録なし' : `${b.detect.count}回・中央値 ${sec(b.detect.median)}・最速 ${sec(b.detect.min)}・最遅 ${sec(b.detect.max)}`}<br>
+        止まった記録: ${b.stops}件 / 手で記録した結果: 買えた ${b.bought}件・買えなかった ${b.missed}件
+        ${b.products.length > 0 ? `<ul style="margin:6px 0 0;padding-left:18px" data-testid="score-products">${b.products.map((p) => `<li>${esc(p.name)}: 見つけた ${p.found}回${p.found > 0 ? `(中央値 ${sec(p.detect.median)})` : ''}・買えた ${p.bought}・買えなかった ${p.missed}</li>`).join('')}</ul>` : ''}
+      </div>
+      <p class="note" style="margin:4px 0">購入が終わったら、結果を自分で記録してください(「${esc(state?.product?.name ?? '商品未設定')}」として記録します。ツールは、購入の完了を自動では判断しません)。</p>
+      <div class="row"><button class="b sub small" data-testid="rec-ok">買えた(記録)</button><button class="b sub small" data-testid="rec-ng">買えなかった(記録)</button><button class="b sub small" data-testid="rec-clear"${records.length === 0 ? ' disabled' : ''}>記録を消す</button></div>`;
+  }
+
   // ---------------------------------------------------------------- ログ画面
   function logsHtml(): string {
     const items = [...logs].reverse();
     return `
       ${diagnosisHtml()}
+      ${scoreHtml()}
       <div class="row"><button class="b sub small" data-testid="clear-logs">${confirmClear ? '本当に削除する(もう一度タップ)' : 'ログを削除'}</button></div>
       <div class="row"><button class="b sub small" data-testid="copy-diag">診断情報をコピー</button><button class="b sub small" data-testid="copy-logs">ログをすべてコピー</button></div>
       <p class="note" data-testid="diag-msg" role="status" style="margin:0"></p>
@@ -1158,6 +1190,19 @@ export async function mountApp(d: AppDeps): Promise<AppHandle> {
   }
 
   function wireLogs() {
+    const record = async (ok: boolean) => {
+      const t = toJst(now());
+      records = addRecord(records, { ts: new Date(now()).toISOString(), date: t.date, time: t.time.slice(0, 8), product: (state?.product?.name ?? '商品未設定').slice(0, 80), ok });
+      await kv.set('purchase-records', records);
+      render();
+    };
+    on('rec-ok', 'click', () => void record(true));
+    on('rec-ng', 'click', () => void record(false));
+    on('rec-clear', 'click', async () => {
+      records = [];
+      await kv.set('purchase-records', records);
+      render();
+    });
     on('copy-diag', 'click', async () => {
       await copyOrShow(diagnosticsText(), '診断情報をコピーしました。メモやメッセージに貼り付けて、送ってください。');
     });

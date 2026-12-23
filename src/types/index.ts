@@ -51,6 +51,11 @@ export interface ProductItem {
   url?: string;
   /** 商品カタログ(core/catalog.ts)で選んだ種類のID。あれば、この種類だけを買う(ほかの種類には替えない)(v1.6.0) */
   variantId?: number;
+  /**
+   * true なら「予備」。すぐ上の本命の行に紐付き、本命が「明確に売り切れ」のときだけ代わりに買う。
+   * 無い・false は本命(既定。旧設定はすべて本命)。1つ目は本命のみ。予備のあとに予備は続けられない(本命1つに予備は1つまで)。
+   */
+  backup?: boolean;
 }
 
 export interface Settings {

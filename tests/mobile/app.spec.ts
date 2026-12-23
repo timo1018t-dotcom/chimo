@@ -102,7 +102,7 @@ test('パネルが1秒以内に表示され、元のページの操作を妨げ�
   // 目安の確認。厳密な計測は `npm run bench`(パネル表示の平均・P95)で行う。ここは負荷が高い環境でも不安定にならない上限にしている。
   expect(Date.now() - t0).toBeLessThan(2500);
   await page.reload();
-  expect(await page.locator('#stock-assist-host').count()).toBe(1);
+  await expect(page.locator('#stock-assist-host')).toHaveCount(1); // 読み込み完了の直後は、まだ作られていないことがあるため、待って確かめる(1つだけであることは同じ)
   expect(requests.every((u) => u.startsWith(server.url))).toBe(true);
 });
 
@@ -546,6 +546,71 @@ test('設定: 種類は、改行・読点・カンマで区切れて、書いた
   expect(p.items[1].detail).toEqual(['z', 'y', 'x']);
 });
 
+test('設定: 行ごとに「予備」にできる。保存して開き直しても残り、元の行は既定で本命。予備の直下は予備にできない', async () => {
+  await open({ seed: LEGACY_SEED });
+  await gotoTab('settings');
+  await manual();
+  await tid(page, 'item-add').click();
+  await tid(page, 'item-keyword-0').fill('本命B');
+  await tid(page, 'item-add').click();
+  await tid(page, 'item-keyword-1').fill('予備B');
+  await expect(tid(page, 'item-backup-0')).not.toBeChecked(); // 既定は本命
+  await tid(page, 'item-backup-1').check();
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  const p = saved('product');
+  expect(p.items[0].backup).toBeUndefined();
+  expect(p.items[1].backup).toBeUndefined();
+  expect(p.items[2]).toMatchObject({ keyword: '予備B', backup: true });
+  expect(p).toMatchObject({ quantity: 3, maxPrice: 2500 }); // 数量・価格上限は変わらない
+  expect(saved('settings')).toMatchObject({ autoPurchase: true });
+  // 開き直しても、予備の印が残り、そのすぐ下に足した行は、予備にできない
+  await page.reload();
+  await gotoTab('settings');
+  await manual();
+  await expect(tid(page, 'item-backup-1')).toBeChecked();
+  await tid(page, 'item-add').click();
+  await expect(tid(page, 'item-backup-2')).toBeDisabled();
+});
+
+test('設定: 予備を1つ目にする(先頭の本命の入替)はできない。予備の設定は単品に戻すと消える', async () => {
+  await open({ seed: LEGACY_SEED });
+  await gotoTab('settings');
+  await manual();
+  await tid(page, 'item-add').click();
+  await tid(page, 'item-keyword-0').fill('予備A');
+  await tid(page, 'item-backup-0').check();
+  await expect(tid(page, 'item-up-0')).toBeDisabled(); // 先頭と入れ替える動きは、これまでどおり無い
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  expect(saved('product').items[0]).toMatchObject({ keyword: '大福' });
+  await tid(page, 'item-remove-0').click();
+  await tid(page, 'save').click();
+  await expect(tid(page, 'flash')).toContainText('保存しました');
+  expect(saved('product').items).toBeUndefined();
+});
+
+test('ログ画面: 成績の集計に、ログの所要時間が出る。購入の結果は、自分で記録したときだけ増える', async () => {
+  await open({
+    seed: {
+      ...LEGACY_SEED,
+      logs: [
+        { ts: '2026-12-18T03:00:01.000Z', date: '2026-12-18', time: '12:00:01.000', product: '大福', event: '高速: カートに追加', state: 'in_stock', durationMs: 800 },
+        { ts: '2026-12-19T03:00:01.000Z', date: '2026-12-19', time: '12:00:01.000', product: '大　福', event: '高速: カートに追加', state: 'in_stock', durationMs: 1200 },
+      ],
+    },
+  });
+  await gotoTab('logs');
+  await expect(tid(page, 'score')).toContainText('2回');
+  await expect(tid(page, 'score')).toContainText('買えた 0件');
+  await tid(page, 'rec-ok').click();
+  await expect(tid(page, 'score')).toContainText('買えた 1件');
+  await expect(tid(page, 'score-products')).toContainText('見つけた 2回'); // 表記ゆれ(空白)の違う同じ商品は1つ
+  expect(saved('purchase-records')).toHaveLength(1);
+  await tid(page, 'rec-clear').click();
+  await expect(tid(page, 'score')).toContainText('買えた 0件');
+});
+
 test('設定: 追加した行は、上下に動かせる(動かした順で保存される)', async () => {
   await open({ seed: LEGACY_SEED });
   await gotoTab('settings');
@@ -864,16 +929,23 @@ test('閉じたときのボタン: 指でも動かせる。画面を回転(横�
   const b1 = await pillBox();
   expect(Math.abs(b1.x - (b0.x - 80))).toBeLessThanOrEqual(3);
   expect(Math.abs(b1.y - (b0.y - 500))).toBeLessThanOrEqual(3);
+  // 位置の保存は非同期。書き込みが終わってから読む(同じ許容差のまま、待つだけ)
+  await expect.poll(() => (saved('ui-prefs')?.pos ? 1 : 0)).toBe(1);
   const pos = saved('ui-prefs').pos as { rx: number; ry: number };
 
   // 横向き(844×390)
   await page.setViewportSize({ width: 844, height: 390 });
-  await expect.poll(async () => inside(await pillBox(), 844, 390)).toBe(true);
-  const b2 = await pillBox();
-  const rx = (b2.x - 8) / (844 - b2.width - 16);
-  const ry = (b2.y - 8) / (390 - b2.height - 16);
-  expect(Math.abs(rx - pos.rx)).toBeLessThan(0.02);
-  expect(Math.abs(ry - pos.ry)).toBeLessThan(0.02);
+  // 置き直しが終わる(はみ出さず、かつ元の相対位置に戻る)まで待つ。許容差は同じ
+  const rel = async () => {
+    const b = await pillBox();
+    return { inside: inside(b, 844, 390), rx: (b.x - 8) / (844 - b.width - 16), ry: (b.y - 8) / (390 - b.height - 16) };
+  };
+  await expect
+    .poll(async () => {
+      const r = await rel();
+      return r.inside && Math.abs(r.rx - pos.rx) < 0.02 && Math.abs(r.ry - pos.ry) < 0.02;
+    })
+    .toBe(true);
 
   // 横向きのまま、指で軽く触れると開き、パネルは画面に収まる
   await tid(page, 'expand').tap();

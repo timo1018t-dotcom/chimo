@@ -8,6 +8,8 @@ export interface ItemDraft {
   detail: string;
   quantity: string;
   url: string;
+  /** 予備か(すぐ上の本命の代わり)。既定は本命 */
+  backup?: boolean;
 }
 
 export const emptyDraft = (): ItemDraft => ({ keyword: '', detail: '', quantity: '1', url: '' });
@@ -20,11 +22,12 @@ export function draftToItem(d: ItemDraft): ProductItem {
     detail: parseOptionList(d.detail),
     quantity: Number(d.quantity || '1'),
     ...(url ? { url } : {}),
+    ...(d.backup ? { backup: true } : {}),
   };
 }
 
 export function itemToDraft(it: ProductItem): ItemDraft {
-  return { keyword: it.keyword, detail: it.detail.join('、'), quantity: String(it.quantity), url: it.url ?? '' };
+  return { keyword: it.keyword, detail: it.detail.join('、'), quantity: String(it.quantity), url: it.url ?? '', ...(it.backup ? { backup: true } : {}) };
 }
 
 /** 保存してある商品の「買うもの」の一覧。複数(2つ以上)なら items、そうでなければ、旧設定の1つぶんを1行として読む(旧設定もそのまま読める) */
@@ -47,6 +50,8 @@ export function productItems(p: Product): ProductItem[] {
 export function applyItems(p: Product, items: ProductItem[]): Product {
   const { items: _drop, titleKeyword: _t, optionKeywords: _o, variantId: _v, ...rest } = p;
   void _drop; void _t; void _o; void _v;
+  // 1つ目は、いつも本命(予備にはしない)
+  items = items.map((it, i) => (i === 0 && it.backup ? (({ backup: _b, ...r }) => (void _b, r))(it) : it));
   const first = items[0];
   if (!first) return { ...rest, quantity: p.quantity };
   const out: Product = {
@@ -66,5 +71,17 @@ export function moveItem<T>(rows: readonly T[], index: number, dir: -1 | 1): T[]
   const out = [...rows];
   if (index < 0 || index >= rows.length || to < 0 || to >= rows.length) return out;
   [out[index], out[to]] = [out[to]!, out[index]!];
+  return out;
+}
+
+/**
+ * 本命と予備の組。items は 1つ目から順。予備は、すぐ上が本命のときだけ紐付く(それ以外の予備は、組を作らず無視する)。
+ * 番号は 1 から(「N つ目」と同じ)。
+ */
+export function backupPairs(items: readonly Pick<ProductItem, 'backup'>[]): { primary: number; backup: number }[] {
+  const out: { primary: number; backup: number }[] = [];
+  items.forEach((it, i) => {
+    if (it.backup === true && i >= 1 && items[i - 1]?.backup !== true) out.push({ primary: i, backup: i + 1 });
+  });
   return out;
 }
